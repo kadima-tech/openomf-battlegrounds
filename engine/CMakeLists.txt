@@ -226,8 +226,8 @@ FetchContent_Declare(cgltf
 	SOURCE_SUBDIR headers-only
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_Declare(stb
-	URL https://codeload.github.com/nothings/stb/tar.gz/98bc6401414a635954d608be603fa39a6a7eded4
-	URL_HASH SHA256=7df34841855cec3cf588a639756ce36529b9de63813e439f38f02b234c759669
+	URL https://codeload.github.com/nothings/stb/tar.gz/6b5799bae8a1fe3792691ef4b72ae26434c3e799
+	URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
 	SOURCE_SUBDIR headers-only
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(cgltf stb)

@@ -2,6 +2,13 @@
 
 ## Maintenance Log
 
+- **2026-12-02:** weekly dependency bump.
+  - uv 0.13.9 → 0.13.10 (GHSA-vjvj-3m3f-fgmm). bsdiff4 1.4.3 → 1.4.4. Applying an existing BSDIFF40 patch is unchanged; 1.4.4 only makes a long `diff()` interruptible.
+  - python-build-standalone `20261124` → `20261201` (still CPython 3.15.2). The release is newer than the 7-day cutoff. It is the rebuild that carries OpenSSL 3.5.10 (security release: CVE-2026-35190 and the other CVEs named in the OpenSSL 3.5.10 notes) and libffi 3.8.2 (GHSA-v9rw-6cxm-q6rf and the other GHSAs named in the libffi 3.8.2 notes). uv 0.13.10 still fetches `20261124`, so the bundle scripts unpack `20261201` directly. The same rebuild also updates pkgconf 3.0.3 → 3.0.11.
+  - stb_image `98bc6401` → `6b5799bae8a1` (stb_image 2.34; the code change since the previous pin is the BMP dimension check). Lucide lucide-static 1.75.0 → 1.80.0 (the icons in use keep their codepoints).
+  - GothicKit dmusic `b73b270b` → `feccc9fa84bd` (loader output pointer is published only after initialization succeeds). Local synth changes stay.
+  - `msys2/setup-msys2` v2.33.0 → v2.34.0 (base distribution 20261120).
+  - Held: SDL 3.4.20 (the client is SDL2; SDL2 stays release-2.32.10), Ubuntu 22.04 download runners (glibc 2.35), Dear ImGui v1.93.1 (published 2026-11-26), uv 0.13.11 and 0.13.12 (2026-12-01), openindeo `87af7025` (2026-11-25T08:59:52Z), and unreleased commits of Monocypher, ENet and cgltf. Go stays 1.27.4.
 - **2026-11-25:** weekly dependency bump.
   - uv 0.13.7 → 0.13.9. bsdiff4 1.4.2 → 1.4.3. Applying an existing BSDIFF40 patch is unchanged.
   - python-build-standalone `20261110` → `20261124` (still CPython 3.15.2). The release is newer than the 7-day cutoff; it is the rebuild that carries Expat 2.11.0 (CVE-2026-134703), zstd 1.6.0 (CVE-2026-124851) and libffi 3.8.1 (GHSA-fq46-69xf-x5gf, GHSA-5pc3-hr6f-q3mm, GHSA-h52h-3759-xqm4, GHSA-vg77-j273-647r, GHSA-23hx-9rxv-9qfp). uv 0.13.9 does not fetch it, so the bundle scripts unpack it directly.
