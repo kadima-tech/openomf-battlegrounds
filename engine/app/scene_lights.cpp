@@ -75,21 +75,12 @@ FrameLights collect_lights(game::World &world, int fr, const std::function<bool(
 				l.near_begin = aff->near_begin, l.near_end = aff->near_end;
 			}
 			// A value the scripts set on this copy (BEffectFader's Intensity) rather than the data's.
-			de::LiveFloat live = [&world, aff](const de::ObjectRef &r) -> std::optional<float> {
-				for (const game::GameObject *p = aff; p; p = p->parent) {
-					auto it = world.values.find(p);
-					if (it == world.values.end()) continue;
-					for (const game::GameObject *ch : p->children) {
-						if (ch->file != r.file || ch->index != r.index) continue;
-						auto v = it->second.find(ch->name);
-						if (v == it->second.end()) break;
-						float f;
-						memcpy(&f, &v->second.bits, 4);
-						return f;
-					}
-				}
-				return std::nullopt;
-			};
+			// Its holder is found up the actor's parents, then on through the parent a script took a
+			// branch away from (detached_from): the super fireball's ExplosionActor, detached when it
+			// explodes, still reads the fireball's LightColorModulate, which fades to 0. Once that
+			// holder is destroyed its value objects are gone, and the reference gives 0; ours fell
+			// back to the data's value and left the explosion lit for good.
+			de::LiveFloat live = [&world, aff](const de::ObjectRef &r) { return world.held_value(aff, r); };
 			// DE_CLight::Color: the timeless GetValue (a ModulatedRGBA's time member is always 0), rgb times alpha.
 			auto col = info.colour.eval(0, live);
 			l.colour = {col[0] * col[3], col[1] * col[3], col[2] * col[3]};
