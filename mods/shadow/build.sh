@@ -23,7 +23,7 @@ for g in GhostPunchLunge GhostPunchUppercut GhostKick GhostGrabLeap GhostGrabHol
 mkdir -p "$out"
 rm -rf "$out/Shadow.DEObjects" "$out/Shadow.assets"
 HOME=$home "$editor" --data "$data" "$out/Shadow.DEObjects" \
-  --import "$here/source/shadow.glb" --import-kind robot --import-base Katana --import-name Shadow "${ghosts[@]}" \
+  --import "$here/source/shadow.glb" --import-kind robot --import-base Katana --import-name Shadow --import-hinge LeftFoot,RightFoot "${ghosts[@]}" \
   --import-paint "Stealth=$here/source/ShadowDark.png" --har-title Shadow --har-text "$text" --har-pilot Dawn \
   --har-picture "$here/source/choose_creature.png" --har-script "$here/script/shadow.bgs" --har-help "$here/help.txt" --compile --save --batch --frames 60
 echo "built $out/Shadow.DEObjects"

@@ -66,7 +66,8 @@ struct Options {
 	std::filesystem::path import_file, export_out;
 	std::string import_kind, import_name, import_template, import_base, import_pose, import_lod0, export_spec, place_prop;
 	std::vector<std::string> import_paints;  // Name=image.png: a robot import's further paint jobs
-	std::vector<std::string> import_ghosts;  // Name=Sequence@t: a robot import's afterimages (HarPlan::ghosts)
+	std::vector<std::string> import_ghosts;
+	std::vector<std::string> import_hinges;  // base channels that turn about one axis (HarPlan::hinges)  // Name=Sequence@t: a robot import's afterimages (HarPlan::ghosts)
 	bool import_dialog = false;
 	int import_step = 0;
 };

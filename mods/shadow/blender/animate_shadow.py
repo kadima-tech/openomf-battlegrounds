@@ -6,15 +6,15 @@ the import poses his afterimages from (--import-ghost).
 
 A pose is a dict per bone of either armature-space turns, children inheriting them ((axis, degrees)
 or a list of them), or a direction (x, y, z) the bone points in, in armature space whatever its
-parents do (a limb), or ("abs", axis, degrees), a turn from the rest whatever its parents do (a
-foot). "<Side>FootAt": (offset, knee) places that ankle at an offset from the hip, in leg lengths,
-the knee bending towards `knee`. Armature space: Z up, the robot faces -Y, his left is +X; (1,0,0)
+parents do (a limb), or ("abs", axis, degrees), a turn from the rest whatever its parents do.
+"<Side>FootAt": (offset, knee) places that ankle at an offset from the hip, in leg lengths, the knee
+bending towards `knee`; the knee and ankle are hinges, the foot as flat as its hinge lets it. Armature space: Z up, the robot faces -Y, his left is +X; (1,0,0)
 +a on the spine leans forward, (0,0,1) +a on the hips turns his left side back.
 """
 import math
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 P = "mixamorig:"
 FPS = 30
@@ -25,7 +25,6 @@ FPS = 30
 STANCE = {
     "Hips": ((0, 0, 1), -55), "Spine1": ((1, 0, 0), 15), "Spine2": ((0, 0, 1), -20), "Head": ((0, 0, 1), 65),
     "LeftFootAt": ((0.02, -0.36, -0.52), (0.3, -1, 0)), "RightFootAt": ((-0.02, 0.84, -0.52), (-0.3, -1, 0)),
-    "LeftFoot": ("abs", (0, 0, 1), 0), "RightFoot": ("abs", (0, 0, 1), -55),
     "LeftArm": (0.3, -0.4, -0.87), "LeftForeArm": (0.05, -1, -0.12),
     "RightArm": (-0.2, 0.6, -0.78), "RightForeArm": (-0.1, 1, 0.05),
 }
@@ -94,7 +93,8 @@ for _name, _pose in GHOSTS.items():
 
 
 def reach(ao, turns):
-    """Expands each "<Side>FootAt" into its thigh's and shin's directions (two-bone IK)."""
+    """Expands each "<Side>FootAt" into the leg's turns, as a robot's: the hip a ball joint, the knee
+    and the ankle hinges about one axis (the leg's plane's normal), the ankle as flat as it goes."""
     turns = dict(turns)
     for s in ("Left", "Right"):
         at = turns.pop(s + "FootAt", None)
@@ -109,9 +109,25 @@ def reach(ao, turns):
         v.normalize()
         a = math.acos(max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))))
         thigh = u * math.cos(a) + v * math.sin(a)
-        turns[s + "UpLeg"] = tuple(thigh)
-        turns[s + "Leg"] = tuple((u * d - thigh * l1).normalized())
+        shin = (u * d - thigh * l1).normalized()
+        d0 = (up.tail_local - up.head_local).normalized()
+        x0 = (Vector((1, 0, 0)) - Vector((1, 0, 0)).project(d0)).normalized()
+        axis = thigh.cross(shin)
+        axis = axis.normalized() if axis.length > 1e-3 else d0.rotation_difference(thigh) @ x0
+        frame = lambda a_, b_: Matrix((a_, b_, a_.cross(b_))).transposed()
+        q_up = (frame(thigh, axis) @ frame(d0, x0).transposed()).to_quaternion()
+        q_low = hinge(axis, q_up @ (low.tail_local - low.head_local).normalized(), shin) @ q_up
+        sole = q_low @ Vector((0, 0, 1))
+        flat = sole - sole.project(axis)
+        q_foot = Quaternion(axis, math.atan2(axis.cross(flat).z, flat.z)) @ q_low
+        turns[s + "UpLeg"], turns[s + "Leg"], turns[s + "Foot"] = ("q", q_up), ("q", q_low), ("q", q_foot)
     return turns
+
+
+def hinge(axis, a, b):
+    """The turn about `axis` that brings direction a nearest to b."""
+    pa, pb = a - a.project(axis), b - b.project(axis)
+    return Quaternion(axis, math.atan2(axis.dot(pa.cross(pb)), pa.dot(pb)))
 
 
 def apply(ao, turns):
@@ -124,6 +140,9 @@ def apply(ao, turns):
         D = parent
         if isinstance(t, tuple) and len(t) == 3 and all(isinstance(x, (int, float)) for x in t):
             D = (b.tail_local - b.head_local).normalized().rotation_difference(Vector(t).normalized())
+            t = None
+        elif isinstance(t, tuple) and t[0] == "q":
+            D = t[1]
             t = None
         elif isinstance(t, tuple) and t[0] == "abs":
             D = Quaternion(t[1], math.radians(t[2]))

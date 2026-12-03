@@ -2597,6 +2597,54 @@ RobotBuild build_robot(const ImportPlan &plan, bool lod0_only) {
 		++out.supplied;
 	}
 	correct_contacts();
+	// Hinged joints keep only the part of each key's turn (from their rest, in the parent's frame)
+	// about their hinge axis: swing-twist, the twist kept. Keys on one axis interpolate on it.
+	{
+		const std::vector<de::Transform> rest = out.bank.pose(de::AnimSequence{}, 0);
+		for (const std::string &name : h.hinges) {
+			const int c = rig.channel(name);
+			if (c < 0 || size_t(c) >= nc) continue;
+			const int p = rig.bank.channels[size_t(c)].parent;
+			if (p < 0 || size_t(p) >= nc) continue;
+			const de::Transform rest_local = affine_inverse(rest[size_t(p)]).then(rest[size_t(c)]);
+			auto turn_of = [&](const de::Quat &q) { return quat_of(de::transform_from({0, 0, 0}, q).then(rest_local.inverse())); };
+			// The hinge: the axis it turns about most over every sequence (power iteration on the
+			// turns' axis-times-sine outer products).
+			float M[3][3] = {};
+			for (auto &seq : out.bank.sequences) {
+				for (auto &st : seq.streams) {
+					if (st.channel != size_t(c)) continue;
+					for (auto &k : st.rot) {
+						const de::Quat d = turn_of(k.q);
+						for (int i = 0; i < 3; ++i)
+							for (int j = 0; j < 3; ++j) M[i][j] += d[size_t(i)] * d[size_t(j)];
+					}
+				}
+			}
+			V3 a = rig.left;
+			for (int it = 0; it < 50; ++it) {
+				V3 b{M[0][0] * a[0] + M[0][1] * a[1] + M[0][2] * a[2], M[1][0] * a[0] + M[1][1] * a[1] + M[1][2] * a[2], M[2][0] * a[0] + M[2][1] * a[1] + M[2][2] * a[2]};
+				if (length(b) < 1e-9f) break;
+				a = normalize(b);
+			}
+			for (auto &seq : out.bank.sequences) {
+				for (auto &st : seq.streams) {
+					if (st.channel != size_t(c)) continue;
+					for (auto &k : st.rot) {
+						const de::Quat d = turn_of(k.q);
+						const float along = d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+						float tw[4] = {a[0] * along, a[1] * along, a[2] * along, d[3]};
+						const float len = std::sqrt(tw[0] * tw[0] + tw[1] * tw[1] + tw[2] * tw[2] + tw[3] * tw[3]);
+						de::Quat twist = len > 1e-6f ? de::Quat{tw[0] / len, tw[1] / len, tw[2] / len, tw[3] / len} : de::Quat{0, 0, 0, 1};
+						const float dot = std::fabs(twist[0] * d[0] + twist[1] * d[1] + twist[2] * d[2] + twist[3] * d[3]);
+						out.hinge_dropped = std::max(out.hinge_dropped, 2 * std::acos(std::min(1.0f, dot)) * 57.2958f);
+						k.q = quat_of(de::transform_from({0, 0, 0}, twist).then(rest_local));
+					}
+				}
+			}
+			out.notes.push_back(name + " turns about one axis only");
+		}
+	}
 	out.retargeted = out.bank.sequences.size() - out.supplied;
 	out.rest = out.bank.pose(de::AnimSequence{}, 0);
 	for (size_t e = 0; e < nparts; ++e) {

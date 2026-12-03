@@ -136,6 +136,9 @@ struct HarPlan {
 		float t = 0.5f;
 	};
 	std::vector<Ghost> ghosts;
+	// Base channels (LeftFoot, RightFoot) that turn about one axis only in every sequence, the axis
+	// they turn about most: a robot's ankles.
+	std::vector<std::string> hinges;
 	std::shared_ptr<const RobotRig> rig;
 	std::vector<std::string> notes;  // what the analysis found
 };

@@ -809,6 +809,46 @@ static void test_heeled_feet(ed::BaseData &base) {
 	fs::remove_all(dir);
 }
 
+// Hinged ankles (HarPlan::hinges): in every sequence each foot turns from its rest about one axis.
+static void test_hinges(ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::write(humanoid(Naming::Mixamo, 1.0f, 1.0f, false), dir / "hinged.glb");
+	ed::ImportPlan plan = robot_plan(dir / "hinged.glb", base, "Katana", "Hinged Bot");
+	plan.har.hinges = {"LeftFoot", "RightFoot"};
+	CHECK(!plan.errors());
+	if (!plan.errors()) {
+		ed::RobotBuild b = ed::build_robot(plan, true);
+		float off = 0;
+		size_t keys = 0;
+		for (const char *name : {"LeftFoot", "RightFoot"}) {
+			const int c = b.bank.channel(name), p = c >= 0 ? b.bank.channels[size_t(c)].parent : -1;
+			CHECK(c >= 0 && p >= 0);
+			if (c < 0 || p < 0) continue;
+			const de::Transform rest_local = b.rest[size_t(p)].inverse().then(b.rest[size_t(c)]);
+			V3 first{0, 0, 0};
+			for (auto &seq : b.bank.sequences) {
+				for (auto &st : seq.streams) {
+					if (st.channel != size_t(c)) continue;
+					for (auto &k : st.rot) {
+						const de::Transform d = de::transform_from({0, 0, 0}, k.q).then(rest_local.inverse());
+						const V3 axis{d.r[5] - d.r[7], d.r[6] - d.r[2], d.r[1] - d.r[3]};
+						const float len = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+						if (len < 0.05f) continue;
+						const V3 u{axis[0] / len, axis[1] / len, axis[2] / len};
+						if (first[0] == 0 && first[1] == 0 && first[2] == 0) first = u;
+						const float dot = std::fabs(u[0] * first[0] + u[1] * first[1] + u[2] * first[2]);
+						off = std::max(off, std::acos(std::min(1.0f, dot)) * 57.3f);
+						++keys;
+					}
+				}
+			}
+		}
+		printf("hinged ankles onto Katana: %zu foot keys turned, axes within %.2f deg of one, %.1f deg of other turn removed\n", keys, off, b.hinge_dropped);
+		CHECK(keys > 0 && off < 1.0f && b.hinge_dropped > 1.0f);
+	}
+	fs::remove_all(dir);
+}
+
 // Hips set wider than the base's stay where the mesh has them in the base's moves, not on the
 // base's narrower offsets (the thighs were pulled into each other).
 static void test_wide_hips(ed::BaseData &base) {
@@ -1059,8 +1099,9 @@ static void test_material_paint(const fs::path &data, ed::BaseData &base) {
 }
 
 // A model of your own: the mapping and the retargeting measures the tests hold the generated rigs to.
-static int check_file(ed::BaseData &base, const fs::path &file, const std::string &robot) {
+static int check_file(ed::BaseData &base, const fs::path &file, const std::string &robot, const std::vector<std::string> &hinges) {
 	ed::ImportPlan plan = robot_plan(file, base, robot, file.stem().string());
+	plan.har.hinges = hinges;
 	printf("%s onto %s:\n", file.filename().string().c_str(), robot.c_str());
 	print_mapping(plan);
 	print_issues(plan);
@@ -1079,6 +1120,7 @@ static int check_file(ed::BaseData &base, const fs::path &file, const std::strin
 	       std::acos(std::clamp(ps.mesh_direction, -1.0f, 1.0f)) * 57.3f, std::acos(std::clamp(ps.base_mesh_direction, -1.0f, 1.0f)) * 57.3f);
 	printf("  contacts: %zu sequences corrected; feet down in %zu samples, %zu off the floor (worst %.2f, %s); planted in %zu, %zu sliding (worst %.2f, %s); throw grip %zu samples, off by %.2f\n", b.contacts, cs.samples, cs.off_floor, cs.floor,
 	       cs.floor_worst.c_str(), cs.planted, cs.sliding, cs.slide, cs.slide_worst.c_str(), cs.grips, cs.grip);
+	if (!hinges.empty()) printf("  hinges: %zu joints turn about one axis; up to %.1f deg of other turn removed\n", hinges.size(), b.hinge_dropped);
 	for (auto &n : b.notes) printf("  note: %s\n", n.c_str());
 	return 0;
 }
@@ -1170,7 +1212,7 @@ int main(int argc, char **argv) {
 	fs::path keep;
 	if (argc > 3 && !strcmp(argv[2], "--keep")) keep = argv[3], fs::create_directories(keep);
 	ed::BaseData base(data);
-	if (argc > 4 && !strcmp(argv[2], "--check")) return check_file(base, argv[3], argv[4]);
+	if (argc > 4 && !strcmp(argv[2], "--check")) return check_file(base, argv[3], argv[4], std::vector<std::string>(argv + 5, argv + argc));
 	test_round_trip(data, base, keep);
 	test_generated(data, base, Naming::Unknown, "generated humanoid (unknown joint names, long arms, short legs)", "Jaguar", keep);
 	test_generated(data, base, Naming::Mixamo, "Mixamo-named rig (centimetre armature)", "Katana", keep);
@@ -1181,6 +1223,7 @@ int main(int argc, char **argv) {
 	test_wide_hips(base);
 	test_new_sequence(data, base);
 	test_heeled_feet(base);
+	test_hinges(base);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

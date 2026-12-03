@@ -364,6 +364,10 @@ they can be redone.
   Mesh\Standard beside the LODs (as Gargoyle's wing mesh sits beside them) with the body's deform
   channels, one Add stage of that image and a `GlowFactor` child, which draws its passes into the
   glow layer (FINDINGS 92, 740). Shipped robots glow only through effects and specular passes.
+- Hinges: `--import-hinge LeftFoot,RightFoot` (HarPlan::hinges) makes those base joints turn about
+  one axis in every sequence, retargeted, planted or from the file: each key keeps only its turn
+  (from the rest, in the parent's frame) about the axis the joint turns about most over all
+  sequences (swing-twist), so a robot's ankles stay hinges. Shadow's take it.
 - Hitboxes: an empty `Sphere:<affector>` under a joint moves that sphere to the joint's bone (its
   scale the falloff, in metres; the second of a name the second sphere, Blender's `.001` ignored);
   further ones named `GetHitAffector...` or after an attack prefix the fighter scripts gather

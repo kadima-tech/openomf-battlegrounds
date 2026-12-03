@@ -149,7 +149,8 @@ struct RobotBuild {
 	};
 	std::vector<Part> parts;
 	size_t retargeted = 0, supplied = 0;
-	size_t contacts = 0;  // retargeted sequences whose feet, throw grip or head anchor were corrected
+	size_t contacts = 0;
+	float hinge_dropped = 0;  // degrees of turn off the hinge axes HarPlan::hinges removed, at most  // retargeted sequences whose feet, throw grip or head anchor were corrected
 	std::vector<std::string> notes;
 };
 // `lod0_only` (the preview) leaves out the generated LODs.

@@ -951,6 +951,13 @@ void models_startup(Editor &e) {
 		robot_analyse(e, st.plan);
 	}
 	if (!o.import_lod0.empty()) st.plan.har.lod0_triangles = o.import_lod0 == "keep" ? 0 : o.import_lod0 == "base" ? -1 : std::max(0, atoi(o.import_lod0.c_str()));
+	for (auto &spec : o.import_hinges) {
+		for (size_t a = 0, b; a <= spec.size(); a = b + 1) {
+			b = spec.find(',', a);
+			if (b == std::string::npos) b = spec.size();
+			if (b > a) st.plan.har.hinges.push_back(spec.substr(a, b - a));
+		}
+	}
 	for (auto &spec : o.import_ghosts) {
 		auto eq = spec.find('='), at = spec.rfind('@');
 		if (eq == std::string::npos) continue;

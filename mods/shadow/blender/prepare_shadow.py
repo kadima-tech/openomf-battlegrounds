@@ -29,6 +29,11 @@ import animate_shadow  # noqa: E402
 P = "mixamorig:"
 SIDES = (("Left", 1.0), ("Right", -1.0))
 TEX = 1024
+# Belt band, as fractions of the height below the waist: from its bottom (the pelvis armour's top) to its top.
+BELT = (0.039, 0.027)
+# Joint covers: the black sleeves at the shoulders and the crotch stretch from the body to the limb.
+SOFT_ARM, SOFT_LEG = 1, 2
+PURPLE = np.array([0.47, 0.38, 0.90])
 
 ARMOUR, LIMB, HAND, DARK, GLOW, BLADE = range(6)
 #   name: (category, paint: -1 own colours, 0-2 the pilot's colour; metallic, roughness, glow strength)
@@ -257,8 +262,95 @@ def nearest_bone(pts, bones, skip=("HeadTop_End", "Toe_End")):
     return [use[i][0][len(P):] for i in range(len(use))], k, d[np.arange(len(pts)), k]
 
 
-def classify(co, nr, tri, J, bones, H):
-    """A category per triangle, and the bone it lies nearest."""
+def edges(J, H):
+    """Where the colours change: the belt's bottom and top and the black crotch's bottom (z), the
+    black shoulder's end and the gauntlet's start along the arm (|x|)."""
+    j = J["Left"]
+    return (J["waist"] - BELT[0] * H, J["waist"] - BELT[1] * H, j["H"].z, j["S"].x + 0.03 * H,
+            j["E"].x + 0.005 * H)
+
+
+def thigh_plate(co, tri, m, H):
+    """For a UV island (triangle mask m): whether it is a thigh, and the |x| range of the plate down
+    its front and back (the middle of its width; the sides show the coils)."""
+    v = co[tri[m]].reshape(-1, 3)
+    if np.abs(v[:, 0]).max() > 0.15 * H or v[:, 2].min() > 0.40 * H or v[:, 2].max() < 0.50 * H:
+        return False, None
+    lo, hi = v[:, 0].min(), v[:, 0].max()
+    return True, ((lo + hi) / 2 - 0.3 * (hi - lo), (lo + hi) / 2 + 0.3 * (hi - lo))
+
+
+def cut(mo, J, H):
+    """Splits the triangles the colour changes cross (belt, crotch, shoulder, gauntlet, thigh plates), so each change
+    is a straight edge of the mesh and every triangle has one colour and one bone."""
+    me = mo.data
+    co, _, tri, uv = arrays(me)
+    isl = uv_islands(tri, uv)
+    c = co[tri].mean(1)
+    ax = np.abs(c[:, 0])
+    kinds = np.zeros(isl.max() + 1, np.int64)
+    plates = []
+    for i in np.unique(isl):
+        m = isl == i
+        thigh, strip = thigh_plate(co, tri, m, H)
+        if thigh:
+            kinds[i] = 3 + len(plates)
+            plates.append(strip)
+        elif ax[m].min() > 0.13 * H and ax[m].max() > 0.30 * H:
+            kinds[i] = 1
+        elif ax[m].max() < 0.15 * H:
+            kinds[i] = 2
+    belt_lo, belt_hi, crotch_z, shoulder_x, gauntlet_x = edges(J, H)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    kind = bm.faces.layers.int.new("kind")
+    for f, i in zip(bm.faces, isl):
+        f[kind] = int(kinds[i])
+    legs = {3 + n for n in range(len(plates))}
+    planes = [({2}, (0, 0, belt_lo), (0, 0, 1)), ({2}, (0, 0, belt_hi), (0, 0, 1)), ({2} | legs, (0, 0, crotch_z), (0, 0, 1))]
+    for sx in (1, -1):
+        planes += [({1}, (sx * shoulder_x, 0, 0), (1, 0, 0)), ({1}, (sx * gauntlet_x, 0, 0), (1, 0, 0))]
+    for n, strip in enumerate(plates):
+        planes += [({3 + n}, (x, 0, 0), (1, 0, 0)) for x in strip]
+    for k, at, normal in planes:
+        faces = [f for f in bm.faces if f[kind] in k]
+        geom = faces + list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=at, plane_no=normal)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.faces.layers.int.remove(kind)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return len(tri), sum(len(p.vertices) - 2 for p in me.polygons)
+
+
+def uv_islands(tri, uv):
+    """Per triangle: its UV island, triangles joined across edges whose UVs match on both sides."""
+    parent = np.arange(len(tri))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    seen = {}
+    q = np.round(uv * 1e5).astype(np.int64)
+    for f in range(len(tri)):
+        for k in range(3):
+            a, b = tri[f, k], tri[f, (k + 1) % 3]
+            ends = {(a, tuple(q[f, k])), (b, tuple(q[f, (k + 1) % 3]))}
+            key = (min(a, b), max(a, b), frozenset(ends))
+            if key in seen:
+                parent[find(f)] = find(seen[key])
+            else:
+                seen[key] = f
+    return np.array([find(f) for f in range(len(tri))])
+
+
+def classify(co, nr, tri, uv, J, bones, H):
+    """Per triangle: its category, the bone it lies nearest, its relief, the bone it moves with, and
+    whether it is a stud or the eye band."""
     label, size = components(tri, len(co))
     c = co[tri].mean(1)
     n = np.cross(co[tri[:, 1]] - co[tri[:, 0]], co[tri[:, 2]] - co[tri[:, 0]])
@@ -281,10 +373,12 @@ def classify(co, nr, tri, J, bones, H):
         elif b in ("Hips", "Spine", "Spine1", "Spine2"):
             # The chest plate's lower edge is a V from its tip above the waist out to the shoulders.
             edge = J["waist"] + h(0.04) + 1.1 * abs(x)
-            if z < J["waist"] - h(0.08):
+            if z < J["waist"] - h(BELT[0]):
                 cat[i] = ARMOUR
+            elif z < J["waist"] - h(BELT[1]):
+                cat[i] = GLOW
             elif z < edge:
-                cat[i] = LIMB
+                cat[i] = DARK
             elif abs(y) < h(0.05) and z < J["neck"].z:
                 cat[i] = DARK
         elif b.endswith(("Arm", "UpLeg", "Leg")) and not b.endswith("ForeArm"):
@@ -292,23 +386,100 @@ def classify(co, nr, tri, J, bones, H):
         elif b.endswith("Hand"):
             cat[i] = BLADE if abs(x) > J["Left"]["F"].x - h(0.022) else HAND
         elif b.endswith(("Foot", "ToeBase")):
-            cat[i] = BLADE
-    # Shoulder caps, forearm cuffs and knee pads stand out of the limb: armour, not ribs.
-    for s, sx in SIDES:
-        j = J[s]
-        for b, a0, a1, k_ in (("Arm", j["S"], j["E"], 1.35), ("ForeArm", j["E"], j["W"], 1.12),
-                              ("UpLeg", j["H"], j["N"], 1.35), ("Leg", j["N"], j["A"], 1.25)):
-            m = bone == s + b
-            if not m.any():
-                continue
-            r, t = segment_distance(c[m], a0, a1)
-            big = r > np.median(r) * k_
-            if b == "Leg":
-                big &= t < 0.35
-            if b == "ForeArm":
-                cat[np.flatnonzero(m)[~big & (t > 0.15)]] = LIMB
-            cat[np.flatnonzero(m)[big]] = ARMOUR
-    return cat, bone, rel
+            cat[i] = ARMOUR
+    # The model's UV islands are its parts: each takes one category and one bone, except the torso
+    # halves (pelvis armour and belt on the hips, the frame above on the spine), the arms (black
+    # shoulder and coils on the upper arm, gauntlet on the forearm) and the thighs' black crotch.
+    isl = uv_islands(tri, uv)
+    area = np.linalg.norm(np.cross(co[tri[:, 1]] - co[tri[:, 0]], co[tri[:, 2]] - co[tri[:, 0]]), axis=1)
+    belt_lo, belt_hi, crotch_z, shoulder_x, gauntlet_x = edges(J, H)
+    vz = co[tri][:, :, 2]
+    rig = bone.copy()
+    eyes = np.zeros(len(tri), bool)
+    soft = np.zeros(len(tri), np.int64)
+    for i in np.unique(isl):
+        m = isl == i
+        if small[m].mean() > 0.5:
+            cat[m] = GLOW
+            continue
+        idx = np.flatnonzero(m)
+        names_, counts = np.unique(bone[m], return_counts=True)
+        major = names_[counts.argmax()]
+        side = next((sd for sd, _ in SIDES if major.startswith(sd)), "")
+        part = major[len(side):]
+        rig[idx] = major
+        zlo, zhi = vz[m].min(), vz[m].max()
+        if part == "Neck":
+            cat[idx] = DARK
+        elif part in ("Hips", "Spine", "Spine1", "Spine2", "Shoulder"):
+            if np.ptp(c[m, 0]) > h(0.25):
+                cat[idx] = ARMOUR
+                rig[idx] = "Spine2"
+            elif zlo < belt_hi and zhi > belt_lo:
+                z = c[idx, 2]
+                cat[idx] = np.where(z < belt_lo, ARMOUR, np.where(z < belt_hi, GLOW, DARK))
+                rig[idx] = np.where(z < belt_hi, "Hips", "Spine1")
+            elif zhi < belt_lo:
+                cat[idx] = ARMOUR
+                rig[idx] = "Hips"
+            else:
+                cat[idx] = DARK
+                rig[idx] = "Spine2"
+        elif part == "Head":
+            own = np.bincount(cat[m], weights=area[m], minlength=6).argmax()
+            front = c[m, 1].mean() < 0 and abs(c[m, 0].mean()) < h(0.02)
+            if own == GLOW and front:
+                cat[idx] = GLOW
+                eyes[idx] = True
+            elif own == DARK and front:
+                cat[idx] = ARMOUR
+            else:
+                cat[idx] = own
+        elif part in ("Arm", "ForeArm"):
+            x = np.abs(c[idx, 0])
+            sides = np.where(c[idx, 0] > 0, "Left", "Right")
+            cat[idx] = np.where(x < shoulder_x, DARK, np.where(x < gauntlet_x, LIMB, ARMOUR))
+            soft[idx[x < shoulder_x]] = SOFT_ARM
+            rig[idx] = np.char.add(sides, np.where(x < gauntlet_x, "Arm", "ForeArm")).astype(object)
+        elif part == "UpLeg":
+            facing = (n[m] * area[m, None]).sum(0)
+            thigh, strip = thigh_plate(co, tri, m, H)
+            if facing[1] / np.linalg.norm(facing) < -0.5:
+                cat[idx] = ARMOUR
+            elif thigh:
+                top = c[idx, 2] > crotch_z
+                plated = (c[idx, 0] > strip[0]) & (c[idx, 0] < strip[1])
+                cat[idx] = np.where(top, DARK, np.where(plated, ARMOUR, LIMB))
+                soft[idx[top]] = SOFT_LEG
+            else:
+                cat[idx] = DARK
+        elif part == "Leg":
+            cat[idx] = LIMB
+        elif part in ("Foot", "ToeBase"):
+            cat[idx] = BLADE if c[m, 1].min() < 0.7 * J["Left"]["T"].y else ARMOUR
+            rig[idx] = side + "Foot"
+    return cat, bone, rel, rig, small, eyes, soft
+
+
+def split_parts(mo, rig, soft, *per_face):
+    """Cuts the mesh apart where two bones' parts meet, so every vertex belongs to one part: the
+    robot's parts are rigid and turn about their joints. The soft joint covers stay joined to their
+    neighbours. Returns the per-face arrays in the new face order."""
+    me = mo.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    orig = bm.faces.layers.int.new("orig")
+    for i, f in enumerate(bm.faces):
+        f[orig] = i
+    seams = [e for e in bm.edges if len({rig[f.index] for f in e.link_faces}) > 1 and not soft[[f.index for f in e.link_faces]].any()]
+    bmesh.ops.split_edges(bm, edges=seams)
+    order = np.array([f[orig] for f in bm.faces])
+    bm.faces.layers.int.remove(orig)
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return [a[order] for a in (rig, soft) + per_face], len(seams)
 
 
 # ---------------------------------------------------------------- the texture
@@ -356,7 +527,27 @@ def dilate(img, filled, steps):
     return img
 
 
-def paint(co, nr, tri, uv, cat, bone, rel, J, H):
+def scratches(pos, H, n=700, seed=7):
+    """Per point: how strongly a thin scratch crosses it (0-1), from short random strokes on the surface."""
+    rng = np.random.default_rng(seed)
+    wear = np.zeros(len(pos), np.float32)
+    starts = pos[rng.choice(len(pos), n)]
+    dirs = rng.normal(size=(n, 3)).astype(np.float32)
+    dirs /= np.linalg.norm(dirs, axis=1)[:, None]
+    lengths = rng.uniform(0.006, 0.022, n) * H
+    width = 0.0006 * H
+    for a, d, L, k in zip(starts, dirs, lengths, rng.uniform(0.4, 1.0, n)):
+        b = a + d * L
+        lo, hi = np.minimum(a, b) - width, np.maximum(a, b) + width
+        near = np.flatnonzero(((pos >= lo) & (pos <= hi)).all(1))
+        if not len(near):
+            continue
+        dist, _ = segment_distance(pos[near], a, b)
+        wear[near] = np.maximum(wear[near], k * np.clip(1 - dist / width, 0, 1))
+    return wear
+
+
+def paint(co, nr, tri, uv, cat, bone, rel, eyes, J, H):
     """The robot's colours in its UV layout, what of them glows, and the category map (per texel)."""
     face, bary = rasterise(tri, uv, TEX)
     on = face >= 0
@@ -373,16 +564,17 @@ def paint(co, nr, tri, uv, cat, bone, rel, J, H):
     emit = np.zeros((len(f), 3), np.float32)
     shade = np.clip(1.0 + rv * 60.0, 0.55, 1.15)  # sunken joints darker, edges brighter
 
+    wear = scratches(pos, H)
     m = c == ARMOUR
     lum = (0.80 + 0.10 * z[m] + 0.06 * nrm[m, 2]) * shade[m]
-    out[m] = lum[:, None] * np.array([0.90, 0.92, 0.98])
+    out[m] = lum[:, None] * PURPLE + wear[m, None] * np.array([0.30, 0.30, 0.22])
     m = c == HAND
-    out[m] = ((0.74 + 0.08 * nrm[m, 2]) * shade[m])[:, None] * np.array([0.88, 0.90, 0.96])
+    out[m] = ((0.72 + 0.08 * nrm[m, 2]) * shade[m])[:, None] * PURPLE + wear[m, None] * np.array([0.30, 0.30, 0.22])
 
-    # Ribbed limbs: white bands with black grooves across each limb, as on the 2097 sprite.
+    # Coiled limbs: rounded gunmetal rings with dark grooves between them.
     m = c == LIMB
     t = np.zeros(len(f), np.float32)
-    for s, _ in SIDES:
+    for s, sx in SIDES:
         j = J[s]
         for name, a0, a1 in (("Arm", j["S"], j["E"]), ("ForeArm", j["E"], j["W"]), ("UpLeg", j["H"], j["N"]),
                              ("Leg", j["N"], j["A"])):
@@ -390,19 +582,43 @@ def paint(co, nr, tri, uv, cat, bone, rel, J, H):
             if sel.any():
                 ax = np.array(a1 - a0, np.float32)
                 t[sel] = (pos[sel] - np.array(a0, np.float32)) @ (ax / np.linalg.norm(ax))
-    sel = m & np.isin(b, ["Spine", "Spine1", "Hips", "Spine2"])
-    t[sel] = pos[sel, 2]
-    ph = (t[m] / (0.021 * H)) % 1.0
-    band = (ph > 0.18) & (ph < 0.86)
-    lum = np.where(band, 0.95 - 0.35 * np.abs(ph - 0.52) ** 1.5 * 2.0, 0.05) * np.clip(shade[m], 0.8, 1.1)
-    out[m] = lum[:, None] * np.array([0.93, 0.95, 1.0])
+                if name == "UpLeg":
+                    hip = m & (b == "Hips") & (np.sign(pos[:, 0]) == sx)
+                    t[hip] = (pos[hip] - np.array(a0, np.float32)) @ (ax / np.linalg.norm(ax))
+    ph = (t[m] / (0.024 * H)) % 1.0
+    ring = np.clip(1.0 - np.abs(ph - 0.5) / 0.47, 0, 1)
+    lum = np.where(ring > 0, 0.30 + 0.62 * ring ** 0.35 * (0.80 + 0.20 * nrm[m, 2]), 0.07) * np.clip(shade[m], 0.8, 1.1)
+    out[m] = lum[:, None] * np.array([0.84, 0.86, 0.92])
 
+    # The inner frame: black plates with grey seams.
     m = c == DARK
-    out[m] = ((0.05 + 0.03 * nrm[m, 2]) * np.clip(shade[m], 0.7, 1.2))[:, None] * np.array([0.75, 0.85, 1.3])
+    seam = np.isin(b[m], ["Spine", "Spine1", "Spine2", "Hips"]) & ((pos[m, 2] / (0.03 * H)) % 1.0 < 0.12)
+    lum = (0.06 + 0.03 * nrm[m, 2] + 0.12 * seam) * np.clip(shade[m], 0.7, 1.2)
+    out[m] = lum[:, None] * np.array([0.85, 0.88, 1.1])
     m = c == GLOW
     core = np.clip(0.5 + 0.5 * -nrm[m, 1] * 0.6 + rv[m] * 40, 0, 1)
     out[m] = np.stack([0.10 + 0.55 * core ** 2, 0.62 + 0.33 * core, np.ones(m.sum())], -1)
     emit[m] = out[m]
+
+    band = (c == GLOW) & np.isin(b, ["Hips", "Spine", "Spine1", "Spine2"]) & (np.abs(z - J["waist"] / H + sum(BELT) / 2) < 0.02)
+    out[band] = np.array([0.35, 0.86, 1.0]) * np.clip(0.85 + 0.15 * -nrm[band, 1], 0.7, 1.0)[:, None]
+    emit[band] = out[band]
+
+    # The eye band: black, with two glowing eyes.
+    m = eyes[f]
+    if m.any():
+        q = pos[m]
+        zc, zh, xw = np.median(q[:, 2]), np.ptp(q[:, 2]) / 2, np.abs(q[:, 0]).max()
+        # Angry: wide ovals tilted up at their outer ends, their tops cut by a lid sloping down inwards.
+        u, v = np.abs(q[:, 0]) - 0.42 * xw, q[:, 2] - zc
+        tilt = 0.35
+        eu, ev = u + tilt * v, v - tilt * u
+        d = (eu / (0.24 * xw)) ** 2 + (ev / (0.36 * zh)) ** 2
+        lid = v - 0.9 * tilt * u - 0.12 * zh
+        lit = (np.clip(1.6 - 1.6 * d, 0, 1) * np.clip(-lid / (0.06 * zh), 0, 1))[:, None]
+        black = np.array([0.03, 0.035, 0.05])
+        out[m] = black * (1 - lit) + np.array([0.45, 0.90, 1.0]) * lit
+        emit[m] = np.array([0.45, 0.90, 1.0]) * lit
     m = c == BLADE
     edge = np.clip(0.35 + rv[m] * 90 + 0.4 * (1 - np.abs(nrm[m, 2])), 0, 1)
     out[m] = np.stack([0.03 + 0.25 * edge ** 2, 0.22 + 0.62 * edge, 0.55 + 0.45 * edge], -1)
@@ -426,7 +642,8 @@ def stealth(look, cmap):
     for c, k in ((ARMOUR, (0.30, 0.31, 0.36)), (LIMB, (0.28, 0.29, 0.34)), (HAND, (0.30, 0.30, 0.35)),
                  (BLADE, (0.45, 0.30, 0.55))):
         m = cmap == c
-        dark[m] = look[m] * np.array(k)
+        grey = look[m] @ np.array([0.30, 0.59, 0.11]) / (0.59 if c in (ARMOUR, HAND) else 1.0)
+        dark[m] = grey[:, None] * np.array(k) if c in (ARMOUR, HAND) else look[m] * np.array(k)
     return dark
 
 
@@ -529,15 +746,6 @@ def armature(bones):
     return ao
 
 
-def read_weights(mo):
-    names = [g.name for g in mo.vertex_groups]
-    W = np.zeros((len(mo.data.vertices), len(names)), np.float32)
-    for v in mo.data.vertices:
-        for g in v.groups:
-            W[v.index, g.group] = g.weight
-    return names, W
-
-
 def parent_to(mo, ao, kind):
     for o in bpy.data.objects:
         o.select_set(o in (mo, ao))
@@ -545,89 +753,55 @@ def parent_to(mo, ao, kind):
     bpy.ops.object.parent_set(type=kind)
 
 
-def proxy_weights(mo, ao, H):
-    """Heat weighting on a watertight voxel remesh of the model, transferred back to it: AI meshes'
-    holes and overlapping shells make it fail on the model itself."""
-    px = mo.copy()
-    px.data = mo.data.copy()
-    px.vertex_groups.clear()
-    px.modifiers.clear()
-    px.parent = None
-    bpy.context.scene.collection.objects.link(px)
-    rm = px.modifiers.new("Remesh", "REMESH")
-    rm.mode, rm.voxel_size = "VOXEL", 0.012 * H
-    bpy.context.view_layer.objects.active = px
-    bpy.ops.object.modifier_apply(modifier=rm.name)
-    parent_to(px, ao, "ARMATURE_AUTO")
-    names, W = read_weights(px)
-    missed = int((W.sum(1) < 1e-4).sum())
-    bpy.context.view_layer.objects.active = mo
-    dt = mo.modifiers.new("Transfer", "DATA_TRANSFER")
-    dt.object = px
-    dt.use_vert_data = True
-    dt.data_types_verts = {"VGROUP_WEIGHTS"}
-    dt.vert_mapping = "POLYINTERP_NEAREST"
-    dt.layers_vgroup_select_src, dt.layers_vgroup_select_dst = "ALL", "NAME"
-    while dt != mo.modifiers[0]:
-        bpy.ops.object.modifier_move_up(modifier=dt.name)
-    bpy.ops.object.modifier_apply(modifier=dt.name)
-    print("SHADOW proxy: %d voxel-remesh vertices, %d without weights" % (len(px.data.vertices), missed))
-    bpy.data.objects.remove(px)
-
-
-def weights(mo, ao, bones, H):
-    """Blender's automatic weights (on a voxel proxy when they fail on the model), then fixes: loose
-    parts and anything left unweighted follow the nearest body bone rigidly, and no limb takes weight
-    from the other side's."""
-    parent_to(mo, ao, "ARMATURE_AUTO")
-    names, W = read_weights(mo)
-    direct = int((W.sum(1) < 1e-4).sum())
-    if direct > 0.01 * len(W):
-        print("SHADOW heat weighting left %d of %d vertices unweighted: weighting a voxel proxy" % (direct, len(W)))
-        proxy_weights(mo, ao, H)
-        names, W = read_weights(mo)
+def weights(mo, ao, rig, stud, soft, J, H):
+    """Rigid parts: each vertex follows the one bone its part moves with; each stud or ear pod the bone
+    most of the body vertices nearest its own vertices move with. The joint covers blend from the body bone at their inner end to the
+    limb's where the coils start, so they stay on the body and hide the joint as it turns."""
+    parent_to(mo, ao, "ARMATURE_NAME")
     me = mo.data
     co, _, tri, _ = arrays(me)
-    label, size = components(tri, len(co))
-    body = size >= size.max()
-    gi = {n: i for i, n in enumerate(names)}
-    _, near, _ = nearest_bone(co, bones)
-    use = [b for b in bones if not b[0].endswith(("HeadTop_End", "Toe_End"))]
-    rigid = np.zeros_like(W)
-    rigid[np.arange(len(co)), [gi[use[k][0]] for k in near]] = 1
-    side_of = np.array([1 if "Left" in n else -1 if "Right" in n else 0 for n in names])
-    x = co[:, 0]
-    crotch = next(h for n, h, _, _, _ in bones if n == P + "LeftUpLeg")[2]
-    # Below the crotch the legs are apart, so even the inner thighs take nothing from the other leg.
-    apart = (np.abs(x) > 0.02 * co[:, 2].max()) | (co[:, 2] < crotch)
-    wrong = (side_of[None, :] != 0) & (np.sign(x)[:, None] != side_of[None, :]) & apart[:, None]
-    sided = int((wrong & (W > 1e-4)).any(1).sum())
-    W[wrong] = 0
-    empty = W.sum(1) < 1e-4
-    W[empty] = rigid[empty]
-    # Each loose part (studs) moves rigidly with the bone that carries the body vertex nearest it.
-    fixed = int(empty.sum())
-    bco = co[body]
-    bW = W[body]
-    for lab in np.unique(label[~body]):
-        m = label == lab
-        cen = co[m].mean(0)
-        k = np.linalg.norm(bco - cen, axis=1).argmin()
-        W[m] = 0
-        W[m, bW[k].argmax()] = 1
-    # At most four influences, normalised.
-    keep = np.argsort(-W, 1)[:, :4]
-    W4 = np.zeros_like(W)
-    rows = np.arange(len(co))[:, None]
-    W4[rows, keep] = W[rows, keep]
-    W4 /= np.maximum(W4.sum(1, keepdims=True), 1e-9)
-    for g in mo.vertex_groups:
-        g.remove(list(range(len(co))))
-    for i, g in enumerate(mo.vertex_groups):
-        nz = np.flatnonzero(W4[:, i] > 1e-4)
-        for v in nz:
-            g.add([int(v)], float(W4[v, i]), "REPLACE")
-    return fixed, sided, int((~body).sum())
+    _, _, crotch_z, shoulder_x, _ = edges(J, H)
+    W = {}
+    for code, body, limb in ((SOFT_ARM, "Spine2", "Arm"), (SOFT_LEG, "Hips", "UpLeg")):
+        for side, sx in SIDES:
+            vs = np.unique(tri[(soft == code) & (np.sign(co[tri].mean(1)[:, 0]) == sx)].ravel())
+            if not len(vs):
+                continue
+            if code == SOFT_ARM:
+                x = np.abs(co[vs, 0])
+                t = (x - x.min()) / max(shoulder_x - x.min(), 1e-6)
+            else:
+                z = co[vs, 2]
+                t = (z.max() - z) / max(z.max() - crotch_z, 1e-6)
+            t = np.clip(t, 0, 1)
+            t = t * t * (3 - 2 * t)
+            for v, k in zip(vs, t):
+                W[int(v)] = {body: 1 - k, side + limb: k}
+    rigid = ~stud & (soft == 0)
+    for f in np.flatnonzero(rigid):
+        for v in tri[f]:
+            W[int(v)] = {rig[f]: 1.0}
+    label, _ = components(tri, len(co))
+    held = np.array(sorted(W))
+    hco = co[held]
+    loose = 0
+    for lab in np.unique(label[tri[stud].ravel()]):
+        vm = np.flatnonzero(label == lab)
+        votes = {}
+        for v in vm:
+            near = held[np.linalg.norm(hco - co[v], axis=1).argmin()]
+            b = max(W[int(near)].items(), key=lambda kv: kv[1])[0]
+            votes[b] = votes.get(b, 0) + 1
+        top = max(votes, key=votes.get)
+        for v in vm:
+            W[int(v)] = {top: 1.0}
+        loose += len(vm)
+    groups = {g.name: g for g in mo.vertex_groups}
+    for v, ws in W.items():
+        for name, w in ws.items():
+            if w > 1e-4:
+                groups[P + name].add([v], float(w), "REPLACE")
+    return len({n for ws in W.values() for n in ws}), loose
 
 
 # ---------------------------------------------------------------- export, renders, picture
@@ -780,9 +954,12 @@ def main():
     J = joints(co, tri, H)
     bones = skeleton(J)
     before, after = decimate(mo, args.tris)
+    print("SHADOW colour edges cut: triangles %d -> %d" % cut(mo, J, H))
     co, nr, tri, uv = arrays(mo.data)
-    cat, bone, rel = classify(co, nr, tri, J, bones, H)
-    look, glow, cmap = paint(co, nr, tri, uv, cat, bone, rel, J, H)
+    cat, bone, rel, rig, stud, eyes, soft = classify(co, nr, tri, uv, J, bones, H)
+    (rig, soft, cat, bone, rel, stud, eyes), seams = split_parts(mo, rig, soft, cat, bone, rel, stud, eyes)
+    co, nr, tri, uv = arrays(mo.data)
+    look, glow, cmap = paint(co, nr, tri, uv, cat, bone, rel, eyes, J, H)
     if args.texture:
         look = load_texture(args.texture)
         if look.shape[:2] != (TEX, TEX):
@@ -791,14 +968,14 @@ def main():
             look = look[ys][:, xs]
     counts = materials(mo, look, glow, cat)
     ao = armature(bones)
-    fixed, sided, loose = weights(mo, ao, bones, H)
+    parts, loose = weights(mo, ao, rig, stud, soft, J, H)
     bpy.context.scene.render.fps = animate_shadow.FPS
     actions = animate_shadow.build(ao)
     print("SHADOW actions " + ", ".join(actions))
     vs = np.array([v.co[:] for v in mo.data.vertices])
     print("SHADOW triangles %d -> %d, vertices %d, height %.3f m, width %.3f m" % (before, after, len(vs), np.ptp(vs[:, 2]), np.ptp(vs[:, 0])))
     print("SHADOW materials " + ", ".join("%s %d" % (n, c) for n, c in zip(MATERIALS, counts)))
-    print("SHADOW weights: %d vertices left unweighted (now nearest bone), %d had the other side's limbs, %d in loose parts (rigid)" % (fixed, sided, loose))
+    print("SHADOW rigid parts: %d bones carry the mesh, cut apart along %d edges (joint covers joined); %d stud vertices follow the body" % (parts, seams, loose))
     print("SHADOW joints " + ", ".join("%s %.2f %.2f %.2f" % ((n[len(P):],) + tuple(h)) for n, h, _, _, _ in bones))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     export(args.out)

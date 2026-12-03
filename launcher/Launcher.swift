@@ -665,8 +665,8 @@ struct LauncherView: View {
                     Rectangle().fill(mod.enabled ? amber : Color.clear).frame(width: 18, height: 18)
                     Rectangle().stroke(mod.enabled ? amber : muted.opacity(0.7), lineWidth: 1).frame(width: 18, height: 18)
                     if mod.enabled { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color.black) }
-                }.padding(.top, 2)
-            }.buttonStyle(.plain).accessibilityLabel(mod.enabled ? "Disable \(file.lastPathComponent)" : "Enable \(file.lastPathComponent)")
+                }.padding(.top, 2).padding(4).contentShape(Rectangle())
+            }.buttonStyle(.plain).padding(-4).accessibilityLabel(mod.enabled ? "Disable \(file.lastPathComponent)" : "Enable \(file.lastPathComponent)")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(file.deletingPathExtension().lastPathComponent).font(.system(size: 13, weight: .semibold))
