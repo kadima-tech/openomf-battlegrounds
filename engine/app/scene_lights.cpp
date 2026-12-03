@@ -80,27 +80,7 @@ FrameLights collect_lights(game::World &world, int fr, const std::function<bool(
 			// explodes, still reads the fireball's LightColorModulate, which fades to 0. Once that
 			// holder is destroyed its value objects are gone, and the reference gives 0; ours fell
 			// back to the data's value and left the explosion lit for good.
-			de::LiveFloat live = [&world, aff](const de::ObjectRef &r) -> std::optional<float> {
-				int steps = 0;
-				for (const game::GameObject *p = aff; p && ++steps < 64; p = p->parent ? p->parent : p->detached_from) {
-					if (p->destroyed_seq) {
-						for (const game::GameObject *ch : p->children) {
-							if (ch->file == r.file && ch->index == r.index) return 0.0f;
-						}
-					}
-					auto it = world.values.find(p);
-					if (it == world.values.end()) continue;
-					for (const game::GameObject *ch : p->children) {
-						if (ch->file != r.file || ch->index != r.index) continue;
-						auto v = it->second.find(ch->name);
-						if (v == it->second.end()) break;
-						float f;
-						memcpy(&f, &v->second.bits, 4);
-						return f;
-					}
-				}
-				return std::nullopt;
-			};
+			de::LiveFloat live = [&world, aff](const de::ObjectRef &r) { return world.held_value(aff, r); };
 			// DE_CLight::Color: the timeless GetValue (a ModulatedRGBA's time member is always 0), rgb times alpha.
 			auto col = info.colour.eval(0, live);
 			l.colour = {col[0] * col[3], col[1] * col[3], col[2] * col[3]};

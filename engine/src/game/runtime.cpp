@@ -527,6 +527,7 @@ GameObject *World::copy_node(const GameObject &o) {
 	g.vec_world_pos = g.handle + kWorldPosOffset;
 	g.vec_local_pos = g.handle + kLocalPosOffset;
 	g.parent = nullptr;
+	g.detached_from = nullptr;  // the original's former owner is not the copy's
 	g.brain = nullptr;
 	g.momentum_vec = 0;
 	g.orientation_block = 0;
@@ -2203,6 +2204,28 @@ void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject 
 }
 
 // Creature contents: [actor][creature v2-v4: u32 scene ticks per update, i32, float, flags...].
+std::optional<float> World::held_value(const GameObject *from, const de::ObjectRef &r) const {
+	int steps = 0;
+	for (const GameObject *p = from; p && steps++ < 64; p = p->parent ? p->parent : p->detached_from) {
+		if (p->destroyed_seq) {
+			for (const GameObject *ch : p->children) {
+				if (ch->file == r.file && ch->index == r.index) return 0.0f;
+			}
+		}
+		auto it = values.find(p);
+		if (it == values.end()) continue;
+		for (const GameObject *ch : p->children) {
+			if (ch->file != r.file || ch->index != r.index) continue;
+			auto v = it->second.find(ch->name);
+			if (v == it->second.end()) break;
+			float f;
+			memcpy(&f, &v->second.bits, 4);
+			return f;
+		}
+	}
+	return std::nullopt;
+}
+
 uint32_t World::creature_rate(GameObject *o) {
 	for (; o; o = o->parent) {
 		if (!o->is("Actor\\Creature")) continue;

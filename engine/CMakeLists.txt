@@ -187,6 +187,10 @@ add_test(NAME net-tests COMMAND net-tests)
 add_executable(game-unit-tests tests/game_unit_tests.cpp)
 target_include_directories(game-unit-tests PRIVATE src)
 add_test(NAME game-unit-tests COMMAND game-unit-tests)
+# World behaviour on objects the test makes (an empty data folder).
+add_executable(game-world-tests tests/game_world_tests.cpp)
+target_link_libraries(game-world-tests PRIVATE game)
+add_test(NAME game-world-tests COMMAND game-world-tests)
 # The player's mod list (src/de/mods.h) as the launchers write it, no game data needed.
 add_executable(mods-tests tests/mods_tests.cpp)
 target_link_libraries(mods-tests PRIVATE de)

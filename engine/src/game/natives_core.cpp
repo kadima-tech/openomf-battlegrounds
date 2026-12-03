@@ -203,6 +203,7 @@ void register_core_natives(World &w) {
 		}
 		o->parent = p;
 		if (p) {
+			o->detached_from = nullptr;
 			p->children.push_back(o);
 		}
 		// DE_CActor::ObjSetParent (Core 0x7008afb0): an actor joining an actor of another scene is
