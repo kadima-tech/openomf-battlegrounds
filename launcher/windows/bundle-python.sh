@@ -58,8 +58,13 @@ test -f "$resources/python/python.exe"
 
 export UV_CACHE_DIR="$tools/uv-cache"
 export UV_NO_CONFIG=1
-"$uv" --no-config pip install --python-platform x86_64-pc-windows-msvc --python-version 3.15 \
-    --target "$resources/python-packages" --only-binary :all: --require-hashes --no-python-downloads \
+# On Windows, the bundled interpreter, so uv never inspects one from PATH: a Windows uv rejects
+# MSYS2's python.exe ("Unknown operating system: mingw_x86_64_ucrt_gnu"). Other hosts cannot run
+# the Windows interpreter, so uv keeps its own lookup there.
+target_python=()
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) target_python=(--python "$resources/python/python.exe") ;; esac
+# ${a[@]+"${a[@]}"}: an empty array expands to nothing under set -u in bash < 4.4 too (macOS's 3.2).
+"$uv" --no-config pip install ${target_python[@]+"${target_python[@]}"} --python-platform x86_64-pc-windows-msvc --python-version 3.15     --target "$resources/python-packages" --only-binary :all: --require-hashes --no-python-downloads \
     -r "$launcher/requirements.txt"
 test -f "$resources/python-packages/bsdiff4/core.cp315-win_amd64.pyd"
 cp "$resources/python/LICENSE.txt" "$resources/licenses/Python.txt"
