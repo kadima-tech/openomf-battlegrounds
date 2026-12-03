@@ -1,11 +1,13 @@
 // Writing .DEObjects files through tools/deobjects-editor's JSON form, checked with the engine's
 // reader. Usage: deobjects-data-tests <Data dir> [--all]
 //   default: edit a pilot's stat, a description's name and a compressed object in
-//            Pilots.DEObjects, pack, reload with de::ObjectsFile and compare every object.
+//            Pilots.DEObjects, pack, reload with de::ObjectsFile and compare every object;
+//            and read_pilot's stat range (0..1000 kept, anything else rejected).
 //   --all:   also unpack and pack every .DEObjects file in the folder; each must come back
 //            byte for byte.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -178,6 +180,42 @@ static void test_edit_and_reload(const fs::path &dir) {
 	CHECK(same == before.objects().size() - 3);
 }
 
+// read_pilot's stat range: stock pilots stay within 0..100, mods may go up to 1000 (the
+// editor's --pilot-set). Elizabeth's agility (the f32 after power) is set to each value, packed
+// and read back.
+static void test_pilot_stat_range(const fs::path &dir) {
+	const std::vector<uint8_t> original = read_file(dir / "Pilots.DEObjects");
+	const de::ObjectsFile before(original);
+	const size_t pilot = find_object(before, "Actor\\Creature\\Pilot", "Elizabeth");
+	CHECK(pilot != SIZE_MAX);
+	if (pilot == SIZE_MAX) return;
+	auto read_with_agility = [&](float agility) {
+		Unpacked u = unpack(deo::File::read(original));
+		json::Value &last = u.objects[pilot]["contents"].items().back();
+		std::string hex;
+		for (const json::Value &line : last.at("hex").items()) hex += line.as_string();
+		de::Contents body(deo::from_hex(hex));
+		for (int k = 0; k < 3; ++k) {
+			de::read_embedded_color(body);
+			body.f32();
+		}
+		body.f32();  // power
+		uint32_t bits;
+		memcpy(&bits, &agility, 4);
+		deo::Bytes le = {uint8_t(bits), uint8_t(bits >> 8), uint8_t(bits >> 16), uint8_t(bits >> 24)};
+		hex.replace(body.pos() * 2, 8, deo::to_hex(le));
+		last["hex"] = json::Value(hex);
+		const std::vector<uint8_t> edited = pack(u);
+		const de::ObjectsFile after(edited);
+		return game::read_pilot(after, after.objects()[pilot], 0);
+	};
+	for (float ok : {0.0f, 100.0f, 360.0f, 1000.0f}) {
+		auto p = read_with_agility(ok);
+		CHECK(p && p->stats.agility == ok);
+	}
+	for (float bad : {1000.5f, 1001.0f, -1.0f, std::nanf("")}) CHECK(!read_with_agility(bad));
+}
+
 static void test_round_trip_all(const fs::path &dir) {
 	int checked = 0;
 	for (auto &entry : fs::directory_iterator(dir)) {
@@ -208,6 +246,7 @@ int main(int argc, char **argv) {
 	}
 	try {
 		test_edit_and_reload(argv[1]);
+		test_pilot_stat_range(argv[1]);
 		if (argc > 2 && !strcmp(argv[2], "--all")) test_round_trip_all(argv[1]);
 	} catch (const std::exception &e) {
 		fprintf(stderr, "%s\n", e.what());
