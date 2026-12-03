@@ -33,6 +33,7 @@
 #include <memory>
 
 #include "game/forces.h"
+#include "game/needs.h"
 #include "game/runtime.h"
 
 namespace game {
@@ -79,6 +80,15 @@ bool carryable(World &w, GameObject *o, const char *behavior) { return o && w.ha
 
 }  // namespace
 
+bool enemy_within(const GameObject &o, const std::vector<GameObject *> &fighters, float range) {
+	const auto at = o.world().t;
+	for (const GameObject *f : fighters) {
+		if (f->destroyed_seq || !in_scene(*f) || !World::enemy_fighter(o, *f)) continue;
+		if (dist(f->world().t, at) < range) return true;
+	}
+	return false;
+}
+
 struct NeedSystem {
 	World &w;
 	struct Need {
@@ -95,7 +105,17 @@ struct NeedSystem {
 	};
 	std::map<GameObject *, Known> known;
 
+	// This world's fighters (World::fighters() scans every object made), gathered once a frame.
+	uint32_t fighters_frame = ~0u;
+	std::vector<GameObject *> fighters;
+
 	explicit NeedSystem(World &world) : w(world) {}
+
+	// Deviation (by request, PLACEHOLDERS "Computer fighters and items"): see needs.h.
+	bool in_close_fight(const GameObject &o) {
+		if (fighters_frame != w.frame()) fighters_frame = w.frame(), fighters = w.fighters();
+		return enemy_within(o, fighters, kCloseFight);
+	}
 
 	const NeedWeights &weights_for(GameObject *n) {
 		auto it = weights.find(n);
@@ -249,14 +269,17 @@ void register_need_natives(World &w) {
 	reg("CCreature::class CActor FindPowerupToAquire(float)", [sys](const NativeContext &c) {
 		GameObject *o = c.self();
 		float t = c.arg<float>(0);
-		GameObject *p = o && o->fighter ? sys->find_powerup(o, t) : nullptr;
+		GameObject *p = o && o->fighter && !sys->in_close_fight(*o) ? sys->find_powerup(o, t) : nullptr;
 		if (debug && o) fprintf(stderr, "[needs %u] %s FindPowerupToAquire -> %s (%.3f)\n", c.world.frame(), o->name.c_str(), p ? p->name.c_str() : "-", t);
 		c.ret_object(p);
 	});
 	reg("CCreature::float PowerupLikelihood()", [sys](const NativeContext &c) {
 		GameObject *o = c.self();
 		float t = 0;
-		if (o && o->fighter) sys->find_powerup(o, t);
+		if (o && o->fighter) {
+			sys->find_powerup(o, t);
+			if (sys->in_close_fight(*o)) t = 0;
+		}
 		if (debug && o && c.world.frame() % 60 == 0) {
 			auto &k = sys->update(o);
 			fprintf(stderr, "[needs %u] %s: %zu known, greatest %s (%.3f), powerup likelihood %.3f\n", c.world.frame(), o->name.c_str(), k.needs.size(),
