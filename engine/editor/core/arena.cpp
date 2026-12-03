@@ -7,6 +7,7 @@
 #include <set>
 
 #include "content.h"
+#include "model_build.h"
 #include "de/contents.h"
 #include "game/runtime.h"
 #include "game/session.h"
@@ -977,6 +978,40 @@ std::vector<Issue> validate_arena(const ArenaScene &s, int max_players) {
 	if (out.empty()) add(Issue::Ok, std::to_string(spawns.size()) + " spawn points on fighting surfaces, " + std::to_string(areas.size()) + " nav areas connected");
 	(void)off;
 	return out;
+}
+
+}  // namespace ed
+
+namespace ed {
+
+std::vector<std::pair<std::string, std::string>> parse_renames(const std::vector<std::string> &specs) {
+	std::vector<std::pair<std::string, std::string>> out;
+	for (auto &r : specs) {
+		auto eq = r.find('=');
+		if (eq == std::string::npos || eq == 0) throw deo::Error("rename \"" + r + "\": give Old=New");
+		out.emplace_back(r.substr(0, eq), r.substr(eq + 1));
+	}
+	return out;
+}
+
+std::string apply_renames(std::string n, const std::vector<std::pair<std::string, std::string>> &renames) {
+	for (auto &[old, fresh] : renames) {
+		for (size_t at = n.find(old); at != std::string::npos; at = n.find(old, at + fresh.size())) n.replace(at, old.size(), fresh);
+	}
+	return n;
+}
+
+size_t rename_copies(Project &p, const std::map<uint32_t, uint32_t> &copies, const std::vector<std::pair<std::string, std::string>> &renames) {
+	auto &objs = p.file().objects;
+	size_t changed = 0;
+	for (auto &[from, to] : copies) {
+		const std::string was = objs[to].info.name_text(), n = apply_renames(was, renames);
+		if (n == was) continue;
+		objs[to].info.name = build::stored(n);
+		++changed;
+	}
+	if (changed) p.touch();
+	return changed;
 }
 
 }  // namespace ed

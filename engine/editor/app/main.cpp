@@ -6,6 +6,8 @@
 //                 [--new-tournament Base:Name] [--open-tournament Name] [--tournament-set KEY=VALUE]
 //                 [--tournament-image image.png] [--tournament-icon icon.png]
 //                 [--copy-tree Class:Name [--copy-rename Old=New]] [--script-patch patch.txt]
+//                 [--new-har Base:Name] [--open-har Name] [--har-set listed=on|off|locked=on|off|ticks=N|cast+=Cast|cast-=Cast]
+//                 [--har-constant NAME=VALUE]
 //                 [--open-base Class:Name] [--select-base Class:Name] [--copy-base <pilot>]
 //                 [--select <object name>] [--level] [--save] [--launch-game]
 //                 [--arena <name or stem>] [--variant] [--select-node <name>] [--camera x,y,z,yaw,pitch]
@@ -19,6 +21,17 @@
 // The add-on is created when it does not exist. --screenshot draws N frames (default 8) in a hidden
 // window at WxH points (1600x1000) and S pixels per point (2), writes the last one and quits.
 // --batch runs the scripted steps the same way, writes nothing and quits (for build scripts).
+//
+// --tournament-set KEY=VALUE (ed::set_tournament_field): name, choose-text, listed, locked,
+// ai-difficulty, game-type, score-limit, ending-arena, ending-name, ending-description, unlock+,
+// match+ and match.N.<field>: name, description, intro, arena, score-limit (this match's own;
+// empty: the tournament's), ai-offset, opponents, opponent.K=Pilot[,Robot], opponent-ai.K (this
+// opponent's own offset), drop-on+=slot:Actor[:delay ms] (slot 0: the player), drop-ons= (clear),
+// pre-/win-/lose-quote+=slot:text and *-quotes= (clear), win-/lose-commentary.
+// --pilot-set KEY=VALUE (ed::set_pilot_field): name, sex, bio, power/agility/endurance/focus (0..1000;
+// stock pilots 0..100), colour1..3, weight1..3, trait.<Name>, traits-from, cast+/cast-, listed,
+// locked, visible.
+// --copy-rename needs a --copy-tree; a --script-patch file is applied whole or not at all.
 #include <SDL.h>
 
 #include <algorithm>

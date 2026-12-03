@@ -255,7 +255,7 @@ int main(int argc, char **argv) {
 		CHECK(d.traits[0] == raven[0] && d.traits[30] == raven[30]);
 		const ed::BaseObject *mp = base_named(base, "Description\\Cast", "MultiplayerPilot");
 		CHECK(mp && d.casts.size() == 1 && d.casts[0] == mp->guid);
-		for (auto &[k, v] : std::vector<std::pair<const char *, const char *>>{{"power", "101"}, {"power", "lots"}, {"sex", "robot"}, {"colour2", "1,1"},
+		for (auto &[k, v] : std::vector<std::pair<const char *, const char *>>{{"power", "1001"}, {"power", "-1"}, {"power", "lots"}, {"sex", "robot"}, {"colour2", "1,1"},
 		                                                                       {"trait.Nonsense", "4"}, {"trait.AffinityJump", "9"}, {"cast+", "NoSuchCast"},
 		                                                                       {"locked", "maybe"}, {"traits-from", "Nobody"}, {"name", ""}, {"hair", "grey"}}) {
 			bool refused = false;
@@ -335,6 +335,39 @@ int main(int argc, char **argv) {
 				CHECK(!(again->file().objects[pilots[0]].info.guid == elizabeth->guid));
 			}
 		}
+	}
+
+	// A bio for a pilot whose description has no PilotDescription (Li-Megui in the base data):
+	// write_pilot makes one under the description, once.
+	{
+		auto p = ed::Project::create(base, tmp / "BioMod.DEObjects");
+		uint32_t made = ed::create_pilot(*p, "Li-Megui", "Li-Megui Copy");
+		ed::PilotObjects o = ed::pilot_objects(*p, made);
+		CHECK(o.description >= 0 && o.bio < 0);
+		auto bios_under_description = [&] {
+			const ed::PilotObjects now = ed::pilot_objects(*p, made);
+			std::vector<int> parents = ed::object_parents(p->file());
+			int n = 0;
+			for (size_t i = 0; i < p->file().objects.size(); ++i) {
+				const auto &obj = p->file().objects[i];
+				n += parents[i] == now.description && obj.info.class_text() == "Value\\String" && obj.info.name_text() == "PilotDescription";
+			}
+			return n;
+		};
+		CHECK(bios_under_description() == 0);
+		ed::PilotData d = ed::read_pilot(*p, o);
+		CHECK(d.bio.empty());
+		d.bio = "Li-Megui teaches in her own temple.";
+		ed::write_pilot(*p, o, d);
+		ed::PilotObjects after = ed::pilot_objects(*p, made);
+		CHECK(after.bio >= 0);
+		CHECK(bios_under_description() == 1);
+		CHECK(ed::read_pilot(*p, after).bio == "Li-Megui teaches in her own temple.");
+		ed::PilotData d2 = ed::read_pilot(*p, after);
+		d2.bio = "Her students guard the way.";
+		ed::write_pilot(*p, after, d2);
+		CHECK(bios_under_description() == 1);
+		CHECK(ed::read_pilot(*p, ed::pilot_objects(*p, made)).bio == "Her students guard the way.");
 	}
 
 	std::error_code ec;
