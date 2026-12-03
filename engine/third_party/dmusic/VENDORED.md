@@ -1,5 +1,5 @@
 GothicKit dmusic (DirectMusic style-segment player + DLS synthesizer), MIT licence (LICENSE.md).
-Upstream: https://github.com/GothicKit/dmusic, commit b73b270b. include/ and src/ are copied from
+Upstream: https://github.com/GothicKit/dmusic, commit feccc9fa84bd650f3cd6362c2765b001355bea69. include/ and src/ are copied from
 it; the engine's CMakeLists.txt builds it as a static library.
 
 Local changes:
