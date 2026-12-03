@@ -3,18 +3,21 @@
 //   openbg-editor [--data <Data dir>] [<add-on.DEObjects>]
 //                 [--new-pilot Base:Name] [--open-pilot Name] [--tab 0-4] [--preview photo|robot]
 //                 [--photo image.png] [--pilot-set KEY=VALUE] [--content <type>] [--base-content] [--browse-file <file stem>]
+//                 [--new-tournament Base:Name] [--open-tournament Name] [--tournament-set KEY=VALUE]
+//                 [--tournament-image image.png] [--tournament-icon icon.png]
 //                 [--open-base Class:Name] [--select-base Class:Name] [--copy-base <pilot>]
 //                 [--select <object name>] [--level] [--save] [--launch-game]
 //                 [--arena <name or stem>] [--variant] [--select-node <name>] [--camera x,y,z,yaw,pitch]
 //                 [--layout 1|2|4] [--shading 0|1|2] [--move-to x,y,z] [--light-colour r,g,b,i]
 //                 [--play | --simulate] [--play-ticks N] [--eject] [--inspector] [--debug hits,nav,energy]
-//                 [--import model.glb [--import-kind prop|arena|robot] [--import-name N] [--import-template <arena>] [--import-base <robot>] [--import-pose <sequence>]
+//                 [--import model.glb [--import-kind prop|arena|robot] [--import-name N] [--import-template <arena>] [--import-base <robot>] [--import-pose <sequence>] [--import-lod0 keep|base|N]
 //                  [--import-dialog | --import-step 0-3]] [--place-prop <prop>]
 //                 [--export <Class:Name or name> [--export-out file.glb|.gltf]]
-//                 [--screenshot out.png [--frames N] [--size WxH] [--scale S]]
+//                 [--screenshot out.png [--frames N] [--size WxH] [--scale S]] [--batch [--frames N]]
 //
 // The add-on is created when it does not exist. --screenshot draws N frames (default 8) in a hidden
 // window at WxH points (1600x1000) and S pixels per point (2), writes the last one and quits.
+// --batch runs the scripted steps the same way, writes nothing and quits (for build scripts).
 #include <SDL.h>
 
 #include <algorithm>
@@ -40,6 +43,7 @@ int main(int argc, char **argv) {
 	de::init_platform();
 	Options opt;
 	std::string shot;
+	bool batch = false;
 	int frames = 8, shot_w = 1600, shot_h = 1000;
 	float shot_scale = 2;
 	for (int i = 1; i < argc; ++i) {
@@ -64,10 +68,14 @@ int main(int argc, char **argv) {
 		else if (arg("--new-tournament")) opt.new_tournament = argv[++i];
 		else if (arg("--open-tournament")) opt.open_tournament = argv[++i];
 		else if (arg("--tournament-set")) opt.tournament_sets.push_back(argv[++i]);
+		else if (arg("--tournament-image")) opt.tournament_image = utf8_path(argv[++i]);
+		else if (arg("--tournament-icon")) opt.tournament_icon = utf8_path(argv[++i]);
 		else if (arg("--new-har")) opt.new_har = argv[++i];
 		else if (arg("--open-har")) opt.open_har = argv[++i];
 		else if (arg("--har-constant")) opt.har_constants.push_back(argv[++i]);
 		else if (arg("--har-paint")) opt.har_paints.push_back(argv[++i]);
+		else if (arg("--har-script")) opt.har_scripts.push_back(argv[++i]);
+		else if (arg("--har-help")) opt.har_help.push_back(argv[++i]);
 		else if (arg("--har-title")) opt.har_title = argv[++i];
 		else if (arg("--har-text")) opt.har_text = argv[++i];
 		else if (arg("--har-picture")) opt.har_picture = argv[++i];
@@ -103,13 +111,16 @@ int main(int argc, char **argv) {
 		else if (arg("--import-template")) opt.import_template = argv[++i];
 		else if (arg("--import-base")) opt.import_base = argv[++i];
 		else if (arg("--import-pose")) opt.import_pose = argv[++i];
+		else if (arg("--import-lod0")) opt.import_lod0 = argv[++i];
 		else if (arg("--import-paint")) opt.import_paints.push_back(argv[++i]);
+		else if (arg("--import-ghost")) opt.import_ghosts.push_back(argv[++i]);
 		else if (!strcmp(argv[i], "--import-dialog")) opt.import_dialog = true;
 		else if (arg("--import-step")) opt.import_step = atoi(argv[++i]), opt.import_dialog = true;
 		else if (arg("--export")) opt.export_spec = argv[++i];
 		else if (arg("--export-out")) opt.export_out = utf8_path(argv[++i]);
 		else if (arg("--place-prop")) opt.place_prop = argv[++i];
 		else if (arg("--screenshot")) shot = argv[++i];
+		else if (!strcmp(argv[i], "--batch")) batch = true;
 		else if (arg("--frames")) frames = atoi(argv[++i]);
 		else if (arg("--size")) sscanf(argv[++i], "%dx%d", &shot_w, &shot_h);
 		else if (arg("--scale")) shot_scale = float(atof(argv[++i]));
@@ -119,7 +130,7 @@ int main(int argc, char **argv) {
 			return 2;
 		}
 	}
-	opt.screenshot = !shot.empty();
+	opt.screenshot = !shot.empty() || batch;
 
 #ifdef SDL_HINT_IME_SHOW_UI
 	SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
@@ -236,12 +247,14 @@ int main(int argc, char **argv) {
 						memcpy(flipped.data() + size_t(y) * size_t(fw) * 4, px.data() + size_t(fh - 1 - y) * size_t(fw) * 4, size_t(fw) * 4);
 					}
 					for (size_t k = 3; k < flipped.size(); k += 4) flipped[k] = 255;
-					try {
-						ed::write_png(shot, fw, fh, flipped);
-						printf("wrote %s\n", shot.c_str());
-					} catch (const std::exception &ex) {
-						fprintf(stderr, "%s\n", ex.what());
-						status = 1;
+					if (!shot.empty()) {
+						try {
+							ed::write_png(shot, fw, fh, flipped);
+							printf("wrote %s\n", shot.c_str());
+						} catch (const std::exception &ex) {
+							fprintf(stderr, "%s\n", ex.what());
+							status = 1;
+						}
 					}
 					break;
 				}
