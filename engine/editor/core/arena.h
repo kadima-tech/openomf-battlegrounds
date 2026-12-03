@@ -104,6 +104,14 @@ uint32_t create_arena_variant(Project &p, const ArenaEntry &base, const std::str
 std::vector<uint32_t> copy_tree(Project &p, const deo::File &src, bool src_is_addon, const std::vector<uint32_t> &roots,
                                 std::map<uint32_t, uint32_t> *source_to_copy = nullptr);
 
+// --copy-rename Old=New: each spec parsed; throws deo::Error for one without "=" or with an empty Old.
+std::vector<std::pair<std::string, std::string>> parse_renames(const std::vector<std::string> &specs);
+// Every occurrence of each Old in name replaced by its New, in order.
+std::string apply_renames(std::string name, const std::vector<std::pair<std::string, std::string>> &renames);
+// The renames applied to the names of copy_tree's copies (its source_to_copy map); returns how many
+// names changed.
+size_t rename_copies(Project &p, const std::map<uint32_t, uint32_t> &copies, const std::vector<std::pair<std::string, std::string>> &renames);
+
 // The first references chunk copy_tree cannot remap (-1: none).
 int uncopyable_chunk(const std::string &class_path, const Bytes &references, size_t objects, size_t pool);
 

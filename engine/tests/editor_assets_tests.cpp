@@ -15,6 +15,7 @@
 #include <random>
 
 #include "addon.h"
+#include "arena.h"
 #include "content.h"
 #include "de/scene.h"
 #include "game/descriptions.h"
@@ -168,6 +169,91 @@ static void tournament(const fs::path &data, const fs::path &tmp) {
 		}
 	}
 
+	// --tournament-set drop-ons, a match's own score limit and an opponent's own AI offset.
+	{
+		const ed::Tournament kept = ed::read_tournament(*proj, o);
+		ed::Tournament s = kept;
+		const size_t had = s.matches[1].drop_ons.size();
+		auto set = [&](const char *k, const char *v) {
+			try {
+				ed::set_tournament_field(*proj, s, k, v);
+				return true;
+			} catch (const std::exception &ex) {
+				fprintf(stderr, "set %s=%s: %s\n", k, v, ex.what());
+				return false;
+			}
+		};
+		auto refused = [&](const char *k, const char *v) {
+			ed::Tournament before = s;
+			try {
+				ed::set_tournament_field(*proj, s, k, v);
+			} catch (const std::exception &) {
+				return s == before;  // refused, and nothing changed
+			}
+			fprintf(stderr, "set %s=%s was taken\n", k, v);
+			return false;
+		};
+		// drop-on+: slot:actor and slot:actor:delay; slot 0 is the player (the original drops Acid,
+		// Poison and Sabotage there).
+		CHECK(set("match.2.drop-on+", "1:EndlessGW"));
+		CHECK(set("match.2.drop-on+", "0:EndlessGW:1500"));
+		{
+			const ed::TMatch &m = s.matches[1];
+			CHECK(m.drop_ons.size() == had + 2);
+			if (m.drop_ons.size() == had + 2) {
+				CHECK(m.drop_ons[had].slot == 1 && m.drop_ons[had].delay == 0 && !ed::guid_zero(m.drop_ons[had].actor));
+				CHECK(m.drop_ons[had + 1].slot == 0 && m.drop_ons[had + 1].delay == 1500 && m.drop_ons[had + 1].actor == m.drop_ons[had].actor);
+			}
+		}
+		std::string sub = ed::script_text(ed::generate_scripts(*proj, o, s).sub).text;
+		CHECK(sub.find("AddDropActorOnSlotCreature(1,") != std::string::npos);
+		CHECK(sub.find("AddDropActorOnSlotCreature(0,") != std::string::npos && sub.find(",1500);") != std::string::npos);
+		for (auto &[k, v] : std::vector<std::pair<const char *, const char *>>{{"match.2.drop-on+", "1"}, {"match.2.drop-on+", "1:NoSuchActor"},
+		                                                                       {"match.2.drop-on+", "6:EndlessGW"}, {"match.2.drop-on+", "-1:EndlessGW"},
+		                                                                       {"match.2.drop-on+", "1:EndlessGW:-5"}, {"match.2.drop-on+", "1:EndlessGW:600001"},
+		                                                                       {"match.2.drop-on+", "1:"}, {"match.2.drop-ons", "x"}})
+			CHECK(refused(k, v));
+		CHECK(set("match.2.drop-ons", "") && s.matches[1].drop_ons.empty());
+
+		// score-limit for one match: that match attaches its own (g_ScoreLimit<Key>), the others the
+		// tournament's; an empty value goes back to the tournament's.
+		const ed::BaseObject *three = base_named(base, "Description\\SessionModifier", "3,000 Score Limit");
+		const ed::BaseObject *five = base_named(base, "Description\\SessionModifier", "5,000 Score Limit");
+		CHECK(three && five);
+		CHECK(set("score-limit", "3,000 Score Limit") && set("match.2.score-limit", "5,000 Score Limit"));
+		if (three && five) CHECK(s.score_limit == three->guid && s.matches[1].score_limit == five->guid && ed::guid_zero(s.matches[0].score_limit));
+		auto gen = ed::generate_scripts(*proj, o, s);
+		const std::string key = s.matches[1].key;
+		std::string master = ed::script_text(gen.master).text;
+		CHECK(master.find("/*MatchScoreLimits*/") != std::string::npos);
+		CHECK(master.find("if (m_MatchNumber==match" + key + ")") != std::string::npos);
+		CHECK(master.find("m_AttachedSubSessionModifiersGUIDs+=g_ScoreLimit" + key + ".GUID();") != std::string::npos);
+		CHECK(master.find("m_AttachedSubSessionModifiersGUIDs+=g_ScoreLimit.GUID();") != std::string::npos);
+		{
+			auto &names = gen.master.global.globals;
+			auto at = std::find(names.begin(), names.end(), "g_ScoreLimit" + key);
+			CHECK(at != names.end());
+			if (at != names.end() && five) CHECK(gen.master_globals[size_t(at - names.begin())] == five->guid);
+		}
+		// Written and generated again: still one block, one global.
+		ed::write_tournament(*proj, o, s);
+		master = ed::script_text(ed::generate_scripts(*proj, o, s).master).text;
+		CHECK(master.find("/*MatchScoreLimits*/") == master.rfind("/*MatchScoreLimits*/"));
+		CHECK(refused("match.2.score-limit", "7 Score Limit"));
+		CHECK(set("match.2.score-limit", "") && ed::guid_zero(s.matches[1].score_limit));
+		gen = ed::generate_scripts(*proj, o, s);
+		master = ed::script_text(gen.master).text;
+		CHECK(master.find("/*MatchScoreLimits*/") == std::string::npos && master.find("m_AttachedSubSessionModifiersGUIDs+=g_ScoreLimit.GUID();") != std::string::npos);
+		CHECK(std::none_of(gen.master.global.globals.begin(), gen.master.global.globals.end(), [](const std::string &g) { return g.rfind("g_ScoreLimitMatch", 0) == 0; }));
+
+		// opponent-ai.K: on top of the match's ai-offset, for that opponent alone.
+		CHECK(set("match.2.opponent-ai.1", "7") && s.matches[1].opponents[0].ai_offset == 7);
+		sub = ed::script_text(ed::generate_scripts(*proj, o, s).sub).text;
+		CHECK(sub.find("SlotPilot(1).SetAIDifficultyOffset(7);") != std::string::npos);
+		CHECK(refused("match.2.opponent-ai.9", "1") && refused("match.2.opponent-ai.1", "11") && refused("match.2.opponent-ai.1", "x"));
+		ed::write_tournament(*proj, o, kept);  // back to the model the rest of the test expects
+	}
+
 	// Compile both classes into VMC2.
 	ed::ScriptCompiler compiler(data);
 	for (auto &[cls, res] : compiler.compile_all(*proj)) {
@@ -301,6 +387,112 @@ static void har(const fs::path &data, const fs::path &tmp) {
 		for (auto &e : res.errors) printf("  patched: %s\n", e.str().c_str());
 		CHECK(res.ok);
 		printf("script patch: %d added, %d replaced, members extended; PJaguar compiles\n", r.added, r.replaced);
+	}
+	{
+		// --copy-tree Folder:Raven --copy-rename Raven=LiMegui --script-patch, as Martial Arts
+		// Faceoff builds Li-Megui's handler: every copy's name loses every "Raven", and the patch
+		// reaches the renamed BLiMegui.
+		CHECK(ed::apply_renames("BRavenRaven", {{"Raven", "LiMegui"}}) == "BLiMeguiLiMegui");
+		CHECK(ed::apply_renames("aXa", {{"a", "aa"}}) == "aaXaa");  // a New holding its Old ends
+		CHECK(ed::apply_renames("Raven", {{"Raven", "Li"}, {"Li", "Megui"}}) == "Megui");  // in order
+		for (const char *bad : {"NoEquals", "=Fresh"}) {
+			bool threw = false;
+			try {
+				ed::parse_renames({bad});
+			} catch (const std::exception &) {
+				threw = true;
+			}
+			CHECK(threw);
+		}
+		CHECK(ed::parse_renames({"Old=", "Raven=LiMegui"}).size() == 2);  // an empty New is a deletion
+		const ed::BaseObject *raven = base_named(base, "Folder", "Raven");
+		CHECK(raven != nullptr);
+		if (raven) {
+			std::map<uint32_t, uint32_t> copies;
+			ed::copy_tree(*proj, base.model(raven->file), false, {raven->index}, &copies);
+			CHECK(!copies.empty());
+			size_t had_raven = 0;
+			for (auto &[from, to] : copies) had_raven += base.model(raven->file).objects[from].info.name_text().find("Raven") != std::string::npos;
+			size_t renamed = ed::rename_copies(*proj, copies, ed::parse_renames({"Raven=LiMegui"}));
+			CHECK(renamed == had_raven && renamed > 0);
+			int beh = -1;
+			for (auto &[from, to] : copies) {
+				const auto &obj = proj->file().objects[to];
+				CHECK(obj.info.name_text().find("Raven") == std::string::npos);
+				if (obj.info.class_text() == "Behavior" && obj.info.name_text() == "BLiMegui") beh = int(to);
+			}
+			CHECK(beh >= 0);
+			// All or nothing: a file naming a missing behavior after BLiMegui writes neither.
+			const auto before = proj->file().objects[size_t(beh)].contents;
+			bool threw = false;
+			try {
+				ed::patch_addon_behaviors(*proj, "// ---- behavior BLiMegui\n// ---- members\nfinal byte m_Patched=1;\n// ---- behavior BNoSuchBehavior\n// ---- members\nfinal byte m_X=1;\n");
+			} catch (const std::exception &) {
+				threw = true;
+			}
+			CHECK(threw && proj->file().objects[size_t(beh)].contents == before);
+			threw = false;
+			try {
+				ed::patch_addon_behaviors(*proj, "Only comments, no section.\n");
+			} catch (const std::exception &) {
+				threw = true;
+			}
+			CHECK(threw);
+			auto log = ed::patch_addon_behaviors(*proj, "// ---- behavior BLiMegui\n// ---- members\nfinal byte m_Patched=1;\n");
+			CHECK(log.size() == 1 && log[0].rfind("BLiMegui: ", 0) == 0);
+			if (beh >= 0) CHECK(ed::read_pcode(proj->file().objects[size_t(beh)]).members.source.find("m_Patched=1") != std::string::npos);
+			// The renamed, patched handler's class compiles.
+			int cls = -1;
+			for (auto &[from, to] : copies) {
+				if (proj->file().objects[to].info.class_text() == "Class" && proj->file().objects[to].info.name_text() == "PLiMegui") cls = int(to);
+			}
+			CHECK(cls >= 0);
+			if (cls >= 0) {
+				ed::ScriptCompiler compiler(data);
+				auto res = compiler.compile(*proj, uint32_t(cls));
+				for (auto &e : res.errors) printf("  PLiMegui: %s\n", e.str().c_str());
+				CHECK(res.ok);
+			}
+		}
+	}
+	{
+		// --har-set ticks (SceneTicksPerUpdate) and cast-: the variant runs every 8 ms and leaves
+		// FighterSPLadder, the cast random robot picks draw from.
+		ed::HarData hd = ed::read_har(*proj, o);
+		CHECK(hd.ticks == 16);
+		hd.ticks = 8;
+		ed::write_har(*proj, o, hd);
+		CHECK(ed::read_har(*proj, o).ticks == 8);
+		const ed::BaseObject *ladder = base_named(base, "Description\\Cast", "FighterSPLadder");
+		CHECK(ladder != nullptr);
+		auto casts = [&] {
+			std::vector<ed::Guid> out;
+			ed::Chunks rc = ed::split_chunks(proj->file().objects[size_t(o.description)].references);
+			if (rc.chunks.size() < 2) return out;
+			deo::Reader r(rc.chunks[1].body);
+			while (r.u8() == 1) {
+				ed::Ref ref = ed::read_ref(r);
+				if (ref.kind != ed::Ref::Null) out.push_back(proj->target(ref).guid);
+			}
+			return out;
+		};
+		if (ladder) {
+			auto in = [&] { auto c = casts(); return std::find(c.begin(), c.end(), ladder->guid) != c.end(); };
+			CHECK(in());
+			ed::set_har_cast(*proj, o, "FighterSPLadder", false);
+			CHECK(!in());
+			ed::set_har_cast(*proj, o, "FighterSPLadder", true);
+			auto c = casts();
+			CHECK(in() && std::count(c.begin(), c.end(), ladder->guid) == 1);  // added once
+			ed::set_har_cast(*proj, o, "FighterSPLadder", false);
+			bool threw = false;
+			try {
+				ed::set_har_cast(*proj, o, "NoSuchCast", false);
+			} catch (const std::exception &) {
+				threw = true;
+			}
+			CHECK(threw);
+		}
 	}
 	uint32_t paint = ed::create_paint_job(*proj, o, "Paint2");
 	auto images = ed::paint_images(*proj, paint);

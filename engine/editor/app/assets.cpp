@@ -7,8 +7,10 @@
 #include <set>
 #include <sstream>
 
+#include "arena.h"
 #include "content.h"
 #include "har.h"
+#include "model_build.h"
 #include "help.h"
 #include "image_io.h"
 #include "pilot.h"
@@ -325,6 +327,31 @@ void assets_startup(Editor &e) {
 			}
 		}
 	}
+	if (!o.har_sets.empty()) {
+		const std::string target = har_target;
+		for (uint32_t h : ed::addon_hars(*e.project())) {
+			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
+			ed::HarObjects ho = ed::har_objects(*e.project(), h);
+			ed::HarData d = ed::read_har(*e.project(), ho);
+			for (auto &spec : o.har_sets) {
+				std::string key = spec.substr(0, spec.find('=')), v = spec.find('=') == std::string::npos ? "" : spec.substr(spec.find('=') + 1);
+				bool on = v == "on" || v == "1" || v == "true" || v == "yes", ok = true;
+				if (key == "listed") d.listed = on;
+				else if (key == "locked") d.locked = on;
+				else if (key == "ticks" && atoi(v.c_str()) > 0 && d.ticks > 0) d.ticks = atoi(v.c_str());
+				else if (key == "cast+" || key == "cast-") {
+					try {
+						ed::set_har_cast(*e.project(), ho, v, key == "cast+");
+					} catch (const std::exception &ex) {
+						e.log(LogLine::Error, spec + ": " + ex.what());
+						ok = false;
+					}
+				} else ok = false;
+				e.log(ok ? LogLine::Ok : LogLine::Error, (ok ? "Set " : "Cannot set ") + spec + (key == "ticks" ? " (was " + std::to_string(ed::read_har(*e.project(), ho).ticks) + ")" : ""));
+			}
+			ed::write_har(*e.project(), ho, d);
+		}
+	}
 	if (!o.har_constants.empty()) {
 		const std::string target = har_target;
 		for (uint32_t h : ed::addon_hars(*e.project())) {
@@ -373,6 +400,46 @@ void assets_startup(Editor &e) {
 					e.log(LogLine::Error, "Script patch " + file + ": " + ex.what());
 				}
 			}
+		}
+	}
+	// --copy-tree Class:Name: a base object and everything it holds, copied with fresh GUIDs
+	// (ed::copy_tree); --copy-rename Old=New then changes the copies' names (ed::rename_copies).
+	std::vector<std::pair<std::string, std::string>> renames;
+	try {
+		renames = ed::parse_renames(o.copy_renames);
+		if (!renames.empty() && o.copy_trees.empty()) e.log(LogLine::Error, "--copy-rename needs a --copy-tree to rename");
+	} catch (const std::exception &ex) {
+		e.log(LogLine::Error, std::string("Copy: ") + ex.what());
+	}
+	for (auto &spec : o.copy_trees) {
+		try {
+			auto colon = spec.find(':');
+			if (colon == std::string::npos) throw deo::Error("give Class:Name");
+			const std::string cls = spec.substr(0, colon), name = spec.substr(colon + 1);
+			const ed::BaseObject *found = nullptr;
+			for (const ed::BaseObject *b : e.base()->of_class(cls)) {
+				if (b->name == name) {
+					found = b;
+					break;
+				}
+			}
+			if (!found) throw deo::Error("no base " + cls + " named " + name);
+			std::map<uint32_t, uint32_t> copies;
+			ed::copy_tree(*e.project(), e.base()->model(found->file), false, {found->index}, &copies);
+			size_t renamed = ed::rename_copies(*e.project(), copies, renames);
+			e.project()->touch();
+			e.log(LogLine::Ok, "Copied " + spec + " (" + std::to_string(copies.size()) + " objects, " + std::to_string(renamed) + " renamed)");
+		} catch (const std::exception &ex) {
+			e.log(LogLine::Error, "Copy " + spec + ": " + ex.what());
+		}
+	}
+	// --script-patch: sections for the add-on's own behaviors, by name (all or nothing per file).
+	for (auto &file : o.script_patches) {
+		try {
+			for (auto &line : ed::patch_addon_behaviors(*e.project(), read_text_file(file)))
+				e.log(LogLine::Ok, line + " from " + std::filesystem::path(file).filename().string());
+		} catch (const std::exception &ex) {
+			e.log(LogLine::Error, "Script patch " + file + " (nothing written): " + ex.what());
 		}
 	}
 	if (!o.tournament_sets.empty() || !o.tournament_image.empty() || !o.tournament_icon.empty()) {
