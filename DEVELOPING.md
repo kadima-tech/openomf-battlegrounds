@@ -56,7 +56,7 @@ The port follows the final official patch, 2.123. `re/scripts/rtpatch_chain.sh` 
   Last Man Standing session scripts (countdown, READY/FIGHT, knockouts, rounds, winner), both robots
   driven by their own compiled script brains, in an arena:
   `engine/build/openbg-fight source/patched/v2123/Data Jaguar --opponent Katana --arena Desert`
-  (`--opponent none` for solo; `--arena PracticeArena` is Training's room; `--pilot` / `--opponent-pilot` pick pilots from Pilots.DEObjects,
+  (`--opponent none` for solo; `--arena PracticeArena` is Training's room; `--pilot` / `--opponent-pilot` pick pilots from Pilots.DEObjects or an add-on in `OPENBG_ADDONS`,
   `--difficulty rookie|amateur|veteran|champion|world-champion|master` sets the AI difficulty (default rookie, as the registry's), `--wins 1|2|5|10|20|50`
   the score limit (default 2); `--direct` skips the session and spawns both robots straight away (in the real arena, at the session's spawn points, each with its pilot driving it as in a session; the same robot can be both fighters); `--watch` lets the computer drive your robot too, for watching AI against AI.)
   The arena's song plays and follows the fight's moods (DirectMusic segments rendered by GothicKit
@@ -83,7 +83,7 @@ The port follows the final official patch, 2.123. `re/scripts/rtpatch_chain.sh` 
   Script debugging: `OPENBG_CALLS="Katana@400-402"` logs the methods a brain enters,
   `OPENBG_MEMBERS="Katana:216,312f"` prints brain members when they change, `OPENBG_METHODS="Katana:825"`
   names class method indices, `OPENBG_DEBUG_MOMENTUM=1` prints fighter momentum each frame, `OPENBG_DEBUG_PARTICLES=1` traces spawner requests, attack trailers and live effects, `OPENBG_DEBUG_SOUND=1` lists the sounds played (and when each script speaker's voice starts and ends, with its volume, frequency, progress and gains every 50 frames), `OPENBG_DEBUG_MUSIC=1` the music player's segments, moods and dmusic's log (`OPENBG_NO_MUSIC=1` turns music off, `OPENBG_NO_SOUND=1` sound effects, `OPENBG_RECORD_AUDIO=out.f32` writes everything heard as raw 32-bit float stereo at the device rate; in a `--headless` run it mixes offline at 44100 Hz, heard as in a window), `OPENBG_DEBUG_FORCES=1` traces forces and the materials they reach (and lists the force-receiving surfaces; `=profile` adds a height profile), `OPENBG_DEBUG_SURFACES=1` prints each fighter's surface contacts per frame (`OPENBG_DEBUG_FLOOR=1` the floor under it, its turn, the fighter's place in its frame and the momentum it carries) (`OPENBG_DEBUG_FTICK=1` says why a fighter has none), `OPENBG_PLACE="Jaguar:0,100,1035@900"` puts a fighter somewhere at a frame (a Desert jump pad here; several separated by `;`), `OPENBG_ENERGY="Force@250"` fills a fighter's energy bar at a frame (super moves: hold both punches through a special move's prelude; several separated by `;`), `OPENBG_HEALTH="Jaguar:-250@200"` adjusts a fighter's health by that amount at a frame through its stats script, with no attacker (a low-health target for finishing moves; several separated by `;`), and `OPENBG_FIND="ProjectileActor@870"` prints where every object of that name is at a frame (its Z axis, parent, active, visible, brain state).
-  More tracing: `OPENBG_DEBUG_NAV=1` navigation paths (`=dump` lists the links), `OPENBG_DEBUG_MAP=x0,x1,z0,z1,step` prints a top-down map of the fighting surfaces and of the danger the AI sees, `OPENBG_DEBUG_NEEDS=1` what each pilot wants (needs, powerup likelihood, `FindPowerupToAquire`), `OPENBG_DEBUG_PUSH=1` fighter-vs-fighter pushes, `OPENBG_DEBUG_BONES=Chest,Head` (`openbg-fight`) prints the named bones' facing every frame, how far each bone's turn from its parent bone as drawn is from the animation's pose (`off:`), and at frame 300 which actor each animation channel is bound to; `OPENBG_DEBUG_FOLLOW=1` a state line per fighter every 10 frames (`OPENBG_EVERY=N` to change; `OPENBG_CHANGES=1` only on changes), `OPENBG_DEBUG_TESTER=1` collision testers and what they touched, `OPENBG_DEBUG_REFS=1` actors created from passive references, `OPENBG_DEBUG_TEMPORALS=1` what joins each temporal set (creatures, executors, testers) and at which rate, `OPENBG_DEBUG_INTERFACES=1` failed `Interface()` lookups, `OPENBG_DEBUG_SLIDE=1` `SlideTo`, `OPENBG_DEBUG_PATHS=1` the arena actors drawn live because paths or scripts move them (every 120 frames), `OPENBG_EYE=x,y,z,tx,ty,tz` in `openbg-fight` and `openbg` looks from a point at another (to watch a moving part), `OPENBG_DEBUG_AI=1` each computer fighter's command list every 30 frames, `OPENBG_IDLE_AI=<robot>` gives that fighter no pilot in `--direct` runs (a still target), `OPENBG_DEBUG_INCIDENTS=1` incident recorders, `OPENBG_DEBUG_INPUTS=1` / `OPENBG_DEBUG_CHANNELS=1` dump the move sequences and animation channels. Rendering: robots wear their pilot's paint (`ImageFilter\OMF2Fighter`), the arena's `Light` objects light vertex-lit meshes (robots, vehicles, pickups) and splash light over projector-lit ones, stages carry their per-corner colours, cube and bump reflections, animated `Image\AVI` textures play their videos (uncompressed, Cinepak, and Indeo 4/5 through our own [openindeo](https://github.com/kadima-tech/openindeo) library) as the scripts set their phase (`de-tests` decodes every one; `DE_TESTS_AVI_DUMP=<dir>` writes their first frames; `OPENBG_DEBUG_AVI=1` logs each one's decoding and, every 250 updates, the phase its scripts set and the frame shown), and glowing and specular passes go through the game's glow layer (`OPENBG_NO_GLOW=1` leaves it out, `OPENBG_GLOW_ONLY=1` shows it alone, `OPENBG_DEBUG_GLOW=1` lists its passes, `OPENBG_DEBUG_LIGHTS=1` the lights every 60 frames, `OPENBG_NO_PROJECTORS=1` leaves out the light projector passes, `OPENBG_DEBUG_PROJECTORS=1` lists each pass's faces and each search for a light's touched polygons (FINDINGS 283), `OPENBG_CULL=none|flip` turns face culling off or around). Lights reach what their affector touches (each robot, the arena), cones with their own image project it (scorch decals, the current-target marker), and faces are culled as the original's `D3DCULL_CW`. Hits throw sparks and a short light flash (`OPENBG_DEBUG_PARTICLES=1` logs each burst; session mode only, as the spark template comes from the fighter's passive reference), and Gargoyle's wings are drawn and animated by their own sequence manager. `OPENBG_LIST_NATIVES=<file>` writes every registered native key. `OPENBG_DEBUG_MATERIALS=1` lists each material's passes and mesh bounds, `OPENBG_SKIP_MATERIAL=name` / `OPENBG_ONLY_MATERIAL=name` hide materials, `OPENBG_SKIP_ACTOR=name`, `OPENBG_NO_ACTORS=1` and `OPENBG_NO_PARTICLES=1` hide run-time actors and effects, `OPENBG_DEBUG_ACTOR_MESHES=1` lists the run-time actors drawn; `deobj-dump stages <Data> [file]` surveys material stage layouts (`DEOBJ_STAGES_ALL=1` lists every stage), `deobj-dump meshflags <file>` lists each mesh's lighting flags, and `deobj-dump image <Data> COREImages:LightMap out.png` exports images from the engine modules too.
+  More tracing: `OPENBG_DEBUG_NAV=1` navigation paths (`=dump` lists the links), `OPENBG_DEBUG_MAP=x0,x1,z0,z1,step` prints a top-down map of the fighting surfaces and of the danger the AI sees, `OPENBG_DEBUG_NEEDS=1` what each pilot wants (needs, powerup likelihood, `FindPowerupToAquire`), `OPENBG_DEBUG_PUSH=1` fighter-vs-fighter pushes, `OPENBG_DEBUG_BONES=Chest,Head` (`openbg-fight`) prints the named bones' facing every frame, how far each bone's turn from its parent bone as drawn is from the animation's pose (`off:`), and at frame 300 which actor each animation channel is bound to; `OPENBG_DEBUG_FOLLOW=1` a state line per fighter every 10 frames (`OPENBG_EVERY=N` to change; `OPENBG_CHANGES=1` only on changes), `OPENBG_DEBUG_TESTER=1` collision testers and what they touched, `OPENBG_DEBUG_REFS=1` actors created from passive references, `OPENBG_DEBUG_TEMPORALS=1` what joins each temporal set (creatures, executors, testers) and at which rate, `OPENBG_DEBUG_INTERFACES=1` failed `Interface()` lookups, `OPENBG_DEBUG_SLIDE=1` `SlideTo`, `OPENBG_DEBUG_PATHS=1` the arena actors drawn live because paths or scripts move them (every 120 frames), `OPENBG_EYE=x,y,z,tx,ty,tz` in `openbg-fight` and `openbg` looks from a point at another (to watch a moving part), `OPENBG_DEBUG_AI=1` each computer fighter's command list every 30 frames, `OPENBG_IDLE_AI=<robot>` gives that fighter no pilot in `--direct` runs (a still target), `OPENBG_DEBUG_INCIDENTS=1` incident recorders, `OPENBG_DEBUG_INPUTS=1` / `OPENBG_DEBUG_CHANNELS=1` dump the move sequences and animation channels. Rendering: robots wear their pilot's paint (`ImageFilter\OMF2Fighter`), the arena's `Light` objects light vertex-lit meshes (robots, vehicles, pickups) and splash light over projector-lit ones, stages carry their per-corner colours, cube and bump reflections, animated `Image\AVI` textures play their videos (uncompressed, Cinepak, and Indeo 4/5 through our own [openindeo](https://github.com/kadima-tech/openindeo) library) as the scripts set their phase (`de-tests` decodes every one; `DE_TESTS_AVI_DUMP=<dir>` writes their first frames; `OPENBG_DEBUG_AVI=1` logs each one's decoding and, every 250 updates, the phase its scripts set and the frame shown), and glowing and specular passes go through the game's glow layer (`OPENBG_NO_GLOW=1` leaves it out, `OPENBG_GLOW_ONLY=1` shows it alone, `OPENBG_DEBUG_GLOW=1` lists its passes, F9 in the game (or `OPENBG_CAPTURE_AT=<frame>`) writes one frame's lights, particle effects and glow passes to the log with a snapshot of the screen, to catch a stray glow or effect when it shows, `OPENBG_DEBUG_LIGHTS=1` the lights every 60 frames, `OPENBG_NO_PROJECTORS=1` leaves out the light projector passes, `OPENBG_DEBUG_PROJECTORS=1` lists each pass's faces and each search for a light's touched polygons (FINDINGS 283), `OPENBG_CULL=none|flip` turns face culling off or around). Lights reach what their affector touches (each robot, the arena), cones with their own image project it (scorch decals, the current-target marker), and faces are culled as the original's `D3DCULL_CW`. Hits throw sparks and a short light flash (`OPENBG_DEBUG_PARTICLES=1` logs each burst; session mode only, as the spark template comes from the fighter's passive reference), and Gargoyle's wings are drawn and animated by their own sequence manager. `OPENBG_LIST_NATIVES=<file>` writes every registered native key. `OPENBG_DEBUG_MATERIALS=1` lists each material's passes and mesh bounds, `OPENBG_SKIP_MATERIAL=name` / `OPENBG_ONLY_MATERIAL=name` hide materials, `OPENBG_SKIP_ACTOR=name`, `OPENBG_NO_ACTORS=1` and `OPENBG_NO_PARTICLES=1` hide run-time actors and effects, `OPENBG_DEBUG_ACTOR_MESHES=1` lists the run-time actors drawn; `deobj-dump stages <Data> [file]` surveys material stage layouts (`DEOBJ_STAGES_ALL=1` lists every stage), `deobj-dump meshflags <file>` lists each mesh's lighting flags, and `deobj-dump image <Data> COREImages:LightMap out.png` exports images from the engine modules too.
 - `app/net_harness.cpp` (`openbg-net`): network play, phase 1 (`docs/NETWORK_PLAN.md`). A server and a client
   World in one process, headless and in lockstep (20 ms a frame), joined by the loopback link (`src/net/link.h`:
   a reliable ordered and an unreliable channel, the interface the ENet transport will implement) with a simulated
@@ -227,24 +227,38 @@ layout live in `<user data>/openbg/editor` (`layout.ini`; Tools > Reset Layout r
   Content Browser, Output Log, Validation, Script Console, status bar) and the **pilot editor**:
   Content > New Pilot copies a base pilot (its description, bio and photo) with fresh GUIDs, listed and
   unlocked; the tabs edit name, sex, photo (PNG or BMP import, cropped and stored as an uncompressed
-  256 x 256 `Image\Standard`), bio, listed / locked flags, casts, the four attributes, the 31 AI
+  256 x 256 `Image\Standard`; colours are weighted by alpha, so a cut-out keeps clean edges), bio, listed / locked flags, casts, the four attributes, the 31 AI
   traits and the three paint colours. The preview shows the photo, or the robot posed and painted in
-  the pilot's colours (the viewer's fighter code, `app/fighter_model.*`). Ctrl+S saves, Ctrl+Z undoes.
+  the pilot's colours (the viewer's fighter code, `app/fighter_model.*`); the photo is shown whole, as
+  Choose Pilot shows it. Ctrl+S saves, Ctrl+Z undoes.
   Tournaments and HAR variants have their own editors (below); arenas and Play are the world side.
 - **Validate** (F7) runs the §7 checks that apply (rules 9-10: current VMC2 and the last compile's errors, a click opens the script at the line); rules only the original 2.123 enforces are warnings.
 - **Launch Game** (F5) writes the add-on to `<user data>/openbg/editor/launch/` and starts `openbg`
   (next to the editor, or `OPENBG_GAME`) with `<Data> --addon <file>`; its output goes to the Output Log.
   `openbg --addon file.DEObjects` (repeatable) and `OPENBG_ADDONS` (paths separated by `:`, `;` on
-  Windows; read by every program's `de::World`) load add-on files as if they were in `Data`.
+  Windows; read by every program's `de::World`) load add-on files after the `Data` files, in that order.
+  In normal play `openbg` also loads the player's mod list first (`mods.txt` and the `mods` folder in
+  the settings folder, which the launchers' mod screen edits; `src/de/mods.*`): an explicit add-on
+  replaces a listed mod of the same file name, `--no-mods` skips the list, `--mods <file>` reads
+  another one (also in screenshot and headless runs, which otherwise skip it, as they skip the
+  registry). `openbg --addon-info <file>` prints what an add-on adds, a `<kind>\t<name>` line per pilot,
+  robot, model, arena and tournament description (exit 1 when it is not an add-on). Format and
+  precedence: [launcher/README.md](launcher/README.md#mods).
 - **Scripted runs** for screenshots and checks: `--new-pilot Lucas:Jetta`, `--open-pilot Jetta`,
-  `--tab 0-4`, `--preview photo|robot`, `--photo file.png`, `--content <type>`, `--base-content`,
+  `--tab 0-4`, `--preview photo|robot`, `--photo file.png`, `--pilot-set KEY=VALUE` (repeatable: every
+  field of the opened pilot, `ed::set_pilot_field`: `name`, `sex`, `bio` (`\n` breaks), `listed`,
+  `locked`, `visible`, `power`, `agility`, `endurance`, `focus`, `colour1-3=r,g,b`, `weight1-3`,
+  `trait.<GetStat name or label>=level[,variation[,wave]]` (the level a number or its word),
+  `traits-from=<base pilot>`, `cast+=` / `cast-=<cast>`; the Script Console's `set KEY=VALUE` does the
+  same on the open pilot), `--content <type>`, `--base-content`,
   `--browse-file <stem>`, `--open-base Class:Name`, `--select-base Class:Name`, `--copy-base <pilot>`,
   `--select <object>`, `--level`, `--save`, `--launch-game`, and `--screenshot out.png [--frames N]
   [--size WxH] [--scale S]` (a hidden window, 1600x1000 points at 2 pixels per point by default).
 - `editor-tests` (ctest `editor-pilot`) checks the base content index (object counts per type),
   reference decoding and behavior source, new pilot -> edit every field -> photo import -> save ->
-  reopen (then the engine's own readers on the add-on), and copying a base pilot into a chosen,
-  existing add-on with nothing written before the add-on is chosen or saved.
+  reopen (then the engine's own readers on the add-on), every `--pilot-set` key and the values it
+  refuses (and the engine's reader on the result), the alpha-weighted photo resampling, and copying a
+  base pilot into a chosen, existing add-on with nothing written before the add-on is chosen or saved.
 - **Tournaments** (Content > New Tournament): pick a base tournament (Single Player's ten that run a
   BMaster) and a name; "Blank ladder" starts with one match instead of the base's. The copy holds the
   description, session master (and its ExcludePilots / PlayerPilots values), sub-session handler,
@@ -265,11 +279,27 @@ layout live in `<user data>/openbg/editor` (`layout.ini`; Tools > Reset Layout r
   images) so RGBMain / ReflectionMask / Bump can be replaced. Script constants rewrite the
   behavior's `final` line and Compile (or Save) rebuilds the fighter's classes (FINDINGS 527);
   `--har-constant NAME=VALUE` (repeatable) sets one in the HAR made or opened at start-up.
+  `--har-script patch.bgs` (repeatable) applies a script patch to the HAR's behaviors
+  (`ed::parse_script_patch`): sections as the object view writes them, `// ---- behavior <name>`
+  choosing the add-on's copy of that behavior, `// ---- members` appending to its members,
+  `// ---- state|method <qualified name>` replacing a method or adding it under its parent; then
+  `--compile` (or Save) rebuilds the classes. A mod keeps only its own code this way, not a copy of
+  the base robot's script (`mods/shadow/script/shadow.bgs`).
+  `--har-help pages.txt` (repeatable) adds or updates in-game Help topics from a pages file
+  (`ed::parse_help_file`, docs/EDITOR_SPEC.md §5.6: `== <path>` under a base topic such as
+  `6. HAR (Robot) Reference`, then `title:`, `image: picture|base:<name>|file.png`, `page:`, the text);
+  the HAR document's Help tab (`--asset-tab 7`) loads, exports and edits them (`mods/shadow/help.txt`).
 - More scripted options: `--new-tournament "<Base>:<Name>"` (`blank=<Base>:<Name>` for a blank ladder),
   `--open-tournament <Name>`, `--new-har "<Robot>:<Name>"`, `--open-har <Name>`, `--asset-tab N`,
   `--asset-select N` (the tournament tree's row: a match index, -1 settings, -2 ending, -3 branches,
-  -4 unlocks; the HAR's sphere), `--compile`. `editor-assets-tests` (ctest `editor-tournament`,
-  `editor-har`) copies North American Open, edits it, regenerates (a user block survives), compiles,
+  -4 unlocks; the HAR's sphere), `--compile`, `--tournament-set KEY=VALUE` (repeatable, on the
+  tournament made or opened: `name`, `choose-text`, `listed`, `locked`, `ai-difficulty`,
+  `unlock+=<pilot, robot, arena or tournament>[:text]`, `match+=<name>`, and `match.N.name`,
+  `.description`, `.intro`, `.arena`, `.ai-offset`, `.win-commentary`, `.lose-commentary`,
+  `.opponents=<count>`, `.opponent.K=<pilot>[,<robot>]` (`random` or empty for a random one),
+  `.pre-quote+` / `.win-quote+` / `.lose-quote+=<slot>:<text>`, `.pre-quotes=` (clears); N and K from
+  1). `editor-assets-tests` (ctest `editor-tournament`,
+  `editor-har`, `editor-help`: a HAR's Help topics from a pages file, checked through the Help screen's tree) copies North American Open, edits it (also through every `--tournament-set` key), regenerates (a user block survives), compiles,
   validates, saves, reopens and checks the engine's description reader and the VMC2 change
   information; and makes Jaguar Mk2, edits stats, spheres, inputs, a constant and a paint job, and
   checks `read_fighter_stats` and `fighter_models` through `OPENBG_ADDONS`. `EDITOR_ASSETS_OUT=<dir>`
@@ -280,7 +310,10 @@ layout live in `<user data>/openbg/editor` (`layout.ini`; Tools > Reset Layout r
   Paint lists the paint jobs (the preview draws the selected one), imports or exports each image and
   makes a new one from the selected one's model, base or add-on. Scripted: `--har-paint "Job"` (a new
   paint job), `--har-paint "Job:RGBStatic=file.png"`, `--paint-job N` (the selected row),
-  `--har-title`, `--har-text`, `--har-picture file.png|render`. `openbg-fight --model <paint job>`
+  `--har-title`, `--har-text`, `--har-picture file.png|render` (these act on the HAR opened, made or
+  imported at start-up), `--har-anim Sequence[@t]` and `--har-yaw deg` (the preview's pose, paused
+  at t), `--har-pilot <name>` (the preview's and rendered picture's colours: the preview's colour
+  list has the demo colours and every base pilot's). `openbg-fight --model <paint job>`
   fights with that paint job; `openbg --highlight <name>` makes the choosers highlight it first.
 - Memory: files stay in memory once read; browsing every image in the game reads most of `Data`.
 
@@ -316,7 +349,8 @@ layout live in `<user data>/openbg/editor` (`layout.ini`; Tools > Reset Layout r
 - Scripted runs: `--arena <name|stem>`, `--variant`, `--select-node <name>`, `--move-to x,y,z`,
   `--light-colour r,g,b,intensity`, `--camera x,y,z,yaw,pitch`, `--layout 1|2|4`, `--shading 0|1|2`,
   `--play`, `--simulate`, `--play-ticks N`, `--replay` (Stop and Play again), `--eject`,
-  `--inspector`, `--debug hits,nav,energy`, `--play-robot <name>`, `--play-opponent <name>`.
+  `--inspector`, `--debug hits,nav,energy`, `--play-robot <name>`, `--play-opponent <name>`, `--play-pilot <name>`,
+  `--play-opponent-pilot <name>` (base or add-on pilots).
 - `editor-arena-tests` (ctest `editor-arena`): the arena list, Desert's tree (16 spawn points, nav
   links resolved, checks pass), a variant -> description, spawn moved and duplicated, light recoloured
   -> save -> reopen, and the engine reading the saved variant: same counts, and for 431 copied
@@ -393,7 +427,25 @@ decoded images, skins, animations, extras), `model_export.h` turns DE content in
   by hand), each checked posed in every sequence (limbs along the base's, no stretching past the
   base's; planted feet still and on the floor, the throw grip kept), with a second paint job, new
   and left-out spheres and its Choose Creature panel, validated, saved and read by the engine; and
-  Gargoyle-named box rigs with and without wing joints (the wings the file's, or Gargoyle's moved).
+  Gargoyle-named box rigs with and without wing joints (the wings the file's, or Gargoyle's moved);
+  and paint by material (two materials sharing one atlas, `de_paint`, metallic, an exporter's packed
+  image not taken for the mask, a second paint job split the same way).
+  `editor-har-import-tests <Data> --check file.glb <robot>` prints the same measures for a model of
+  your own (mapping, stretch, limb directions, planted feet, throw grip).
+  Paint by material: a Blender material's custom property `de_paint` (-1 its own colours, 0-2 one of
+  the pilot's three) reaches the import as glTF `extras` (export with Custom Properties on), and its
+  Metallic becomes the reflection; the Materials page shows and changes each material's choice.
+- Mods: `mods/` holds add-ons made with the editor, each with its sources and a `build.sh` (see `mods/README.md`). `openbg-editor ... --batch [--frames N]` runs the scripted options without a window and quits, for build scripts.
+  Shadow, the 2097 robot (`mods/shadow`), comes from the user's model `blender/shadow-model.fbx` (an
+  untextured, unrigged AI-generated mesh): `blender -b --factory-startup --python
+  mods/shadow/blender/prepare_shadow.py -- --fbx shadow-model.fbx --out shadow.glb [--blend shadow.blend]
+  [--texture file.png] [--paint-out dir] [--picture choose_creature.png] [--preview prefix]` scales it
+  to 3.1 m (keeping all 5,406 triangles; `--tris N` decimates), measures Mixamo joints from its surface, weights it
+  (Blender's automatic weights, on a voxel remesh when they fail on the mesh itself), paints a texture
+  in its UVs (or takes `--texture`), splits it into six materials with `de_paint` and metallic, and
+  writes the Stealth paint job and a Choose Creature strip; `mods/shadow/build.sh [--model]` runs it
+  and imports the result onto Katana (`--import shadow.glb --import-kind robot --import-base Katana
+  --import-name Shadow --import-paint Stealth=ShadowDark.png --har-picture choose_creature.png`).
   Real content: `engine/tests/scripts/make_character.py` builds a textured, skinned, animated
   character in Blender (`blender -b --factory-startup --python engine/tests/scripts/make_character.py --
   --naming mixamo|rigify --textures atlas|multi --out file.glb|file.gltf`), for importing by hand. `--samples <dir>` writes the generated rigs

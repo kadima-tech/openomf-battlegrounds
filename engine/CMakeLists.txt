@@ -87,6 +87,7 @@ add_library(de STATIC
 	src/de/anim.cpp
 	src/de/lighting.cpp
 	src/de/platform.cpp
+	src/de/mods.cpp
 )
 target_include_directories(de PUBLIC src)
 target_link_libraries(de PRIVATE openindeo)
@@ -118,10 +119,10 @@ target_include_directories(enet PUBLIC ${enet_SOURCE_DIR}/include)
 target_compile_options(enet PRIVATE -w)
 
 # Monocypher (monocypher.org, BSD-2-Clause or CC0): the game traffic's X25519 key exchange, Ed25519
-# host identities and XChaCha20-Poly1305 (src/net/secure.h). Pinned to 4.0.2.
+# host identities and XChaCha20-Poly1305 (src/net/secure.h). Pinned to 4.0.3.
 FetchContent_Declare(monocypher
-	URL https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/0d85f98c9d9b0227e42cf795cb527dff372b40a4
-	URL_HASH SHA256=7339f8a4729d5339ad6df61ba11937f8d5d163ba5a49edf5fdf3d8717b73d1a9
+	URL https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f
+	URL_HASH SHA256=60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(monocypher)
 add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c ${monocypher_SOURCE_DIR}/src/optional/monocypher-ed25519.c)
@@ -186,6 +187,10 @@ add_test(NAME net-tests COMMAND net-tests)
 add_executable(game-unit-tests tests/game_unit_tests.cpp)
 target_include_directories(game-unit-tests PRIVATE src)
 add_test(NAME game-unit-tests COMMAND game-unit-tests)
+# The player's mod list (src/de/mods.h) as the launchers write it, no game data needed.
+add_executable(mods-tests tests/mods_tests.cpp)
+target_link_libraries(mods-tests PRIVATE de)
+add_test(NAME mods-tests COMMAND mods-tests)
 # The port follows the last official patch, 2.123 (PATCHES.md); the disc's 2.090 data still loads.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../source/patched/v2123/Data")
 	set(OPENBG_DEFAULT_DATA "${CMAKE_CURRENT_SOURCE_DIR}/../source/patched/v2123/Data")
@@ -221,15 +226,15 @@ FetchContent_Declare(cgltf
 	SOURCE_SUBDIR headers-only
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_Declare(stb
-	URL https://codeload.github.com/nothings/stb/tar.gz/f58f558c120e9b32c217290b80bad1a0729fbb2c
-	URL_HASH SHA256=be1a5dad9ac38f42ef8abf00bd7db776101661b77603f832fcc0bae843d82846
+	URL https://codeload.github.com/nothings/stb/tar.gz/6b5799bae8a1fe3792691ef4b72ae26434c3e799
+	URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
 	SOURCE_SUBDIR headers-only
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(cgltf stb)
 
 # The content editor's data model (docs/EDITOR_SPEC.md): add-on projects, pilots, validation.
 add_library(editor-core STATIC editor/core/addon.cpp editor/core/content.cpp editor/core/pilot.cpp editor/core/image_io.cpp
-	editor/core/validate.cpp editor/core/arena.cpp editor/core/script.cpp editor/core/tournament.cpp editor/core/har.cpp
+	editor/core/validate.cpp editor/core/arena.cpp editor/core/script.cpp editor/core/tournament.cpp editor/core/har.cpp editor/core/help.cpp
 	editor/core/gltf.cpp editor/core/gltf_libs.c editor/core/model_export.cpp editor/core/model_import.cpp editor/core/har_import.cpp
 	editor/core/mesh_simplify.cpp)
 target_include_directories(editor-core PUBLIC editor/core)
@@ -247,6 +252,7 @@ add_executable(editor-assets-tests tests/editor_assets_tests.cpp)
 target_link_libraries(editor-assets-tests PRIVATE editor-core game)
 add_test(NAME editor-tournament COMMAND editor-assets-tests "${OPENBG_DATA_DIR}" tournament)
 add_test(NAME editor-har COMMAND editor-assets-tests "${OPENBG_DATA_DIR}" har)
+add_test(NAME editor-help COMMAND editor-assets-tests "${OPENBG_DATA_DIR}" help)
 add_executable(editor-gltf-tests tests/editor_gltf_tests.cpp)
 target_link_libraries(editor-gltf-tests PRIVATE editor-core game)
 add_test(NAME editor-gltf COMMAND editor-gltf-tests)
@@ -292,8 +298,8 @@ target_link_libraries(openbg PRIVATE game dmusic ${OPENBG_SDL_LIBS} OpenGL::GL Z
 # Inter, JetBrains Mono (SIL OFL 1.1) and Lucide icons (ISC) from third_party/fonts built in.
 include(FetchContent)
 FetchContent_Declare(imgui
-	URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.5-docking.tar.gz
-	URL_HASH SHA256=c816c20e8c75f3e15ae867350e79925502d1a6a85938bb1a73b8927e5f31f9cb
+	URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0-docking.tar.gz
+	URL_HASH SHA256=746c265540bd3aa109570f29492ef4d8f5b421dd9fd0049c35ca35f21496f1a5
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(imgui)
 add_library(imgui STATIC ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -336,7 +342,7 @@ endif()
 
 if(WIN32)
 	# Every program gets the manifest: UTF-8 arguments and paths, DPI awareness, Windows 10/11.
-	foreach(program deobj-dump de-tests net-tests vmc2-tests deobjects-data-tests editor-tests editor-arena-tests editor-assets-tests editor-gltf-tests editor-har-import-tests openbg-viewer openbg-arena pcc openbg-brain openbg-fight openbg-net openbg openbg-editor)
+	foreach(program deobj-dump de-tests net-tests mods-tests vmc2-tests deobjects-data-tests editor-tests editor-arena-tests editor-assets-tests editor-gltf-tests editor-har-import-tests openbg-viewer openbg-arena pcc openbg-brain openbg-fight openbg-net openbg openbg-editor)
 		target_sources(${program} PRIVATE ${OPENBG_WINDOWS_RESOURCES})
 	endforeach()
 endif()

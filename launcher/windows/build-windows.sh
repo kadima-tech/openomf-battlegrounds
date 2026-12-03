@@ -3,7 +3,7 @@
 # The result needs no compiler, MSYS2, Python or DLLs beyond those every Windows 10/11 PC has.
 #
 # Run it in an MSYS2 UCRT64 shell on Windows, or cross-compile from Linux/macOS with a
-# MinGW-w64 toolchain (x86_64-w64-mingw32-gcc). Needs CMake 3.20+, Ninja, Python 3 and network
+# MinGW-w64 toolchain (x86_64-w64-mingw32-gcc). Needs CMake 3.21+, Ninja, Python 3 and network
 # access for the pinned dependencies.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -46,6 +46,7 @@ cmake --build "$build/runtime" --target openbg unshield openbg-editor Battlegrou
 rm -rf "$app"
 mkdir -p "$resources/bin" "$resources/assets" "$resources/licenses" "$resources/patches"
 cp "$build/runtime/Battlegrounds.exe" "$app/Battlegrounds.exe"
+printf '@start "" "%%~dp0Battlegrounds.exe" --configure %%*\r\n' > "$app/Configure Battlegrounds.cmd"
 cp "$build/runtime/engine/openbg.exe" "$resources/bin/openbg.exe"
 cp "$build/runtime/_deps/unshield-build/src/unshield.exe" "$resources/bin/unshield.exe"
 # Refuse to produce a download that secretly relies on a compiler runtime or library DLL.

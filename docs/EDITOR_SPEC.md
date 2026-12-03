@@ -325,7 +325,8 @@ they can be redone.
   when bent, else from the facing, so the base's elbows and knees bend the new ones the same way
   round; hands and feet to their vertices, feet level; the head as modelled; FINDINGS 670); every
   sequence keeps the base's rotations, and each channel's offset is scaled by its bone's change of
-  length (others by the overall size). Contacts are then corrected by two-bone IK about the hinge on
+  length (others by the overall size); hips and shoulders are also turned to where the new joints sit
+  in their parent's frame, so the limbs stay on the mesh bound to them (FINDINGS 760). Contacts are then corrected by two-bone IK about the hinge on
   samples of each retargeted sequence (FINDINGS 671): where the base's foot is down, the new one
   stays on its floor and moves as the base's does (no sliding against the game's speeds); where a
   base hand or foot holds `ThrowFollowTarget` in a throw, the new one reaches the same place on it
@@ -334,15 +335,35 @@ they can be redone.
   `Armature|` prefix ignored, or chosen on the Animations page) replaces it: sampled at 30 keys a
   second and normalised to 0..1 (`extras.de_normalised` exports are 0..1 already), each mapped bone
   following its joint; the root's horizontal drift is removed unless the file has a `Body` node.
-  Every sequence the scripts name (`seq<Name>` globals) is kept, so none can go missing.
+  Every sequence the scripts name (`seq<Name>` globals) is kept, so none can go missing. The file's
+  other animations become new sequences of their names (letters, digits and `_`), starting from the
+  stance where the file does not drive a channel; the compiler resolves `seq<Name>` against the
+  add-on's bank, so a script can play them (an animation named by hand onto a base sequence is not
+  added as well).
+- Afterimages (`--import-ghost Name=Sequence@t`, repeatable): LOD1 posed at that time of a sequence
+  (base, retargeted or new) as a static mesh on an Actor `Name` under the HAR's projectile actor, with
+  one SemiTranslucent stage of a dark see-through copy of the colours (the glow kept) and a
+  `GlowFactor`; a script shows, hides and moves them (Shadow's projections).
 - LODs: nodes named `LOD0`-`LOD2` (or ending so), else every mesh is LOD0; missing LODs are quadric
-  decimations to the base's triangle counts; LOD0 is decimated to fit 65,535 vertices (or to the
-  base's budget when asked). Meshes parented to a joint without a skin follow that joint.
+  decimations to the base's triangle counts; LOD0 keeps the file's mesh unless it passes 65,535
+  vertices, or a budget is asked for (`--import-lod0 keep|base|N`, the Level of detail box). Meshes parented to a joint without a skin follow that joint.
 - Materials: an export's `extras.de_stages` give the RGBMain and ReflectionMask images and each
-  stage's UV set back; otherwise the materials' textures and colours go into one atlas, used as the
-  model's own colours (RGBStatic, paint mask blank) or, for untextured files by default, as a paint
-  mask (each material one of the pilot's three colours). Images named `PaintMask`, `ReflectionMask`
-  or `Bump` (or material extras `de_paint_mask`, `de_reflection_mask`, `de_bump`) are used as such.
+  stage's UV set back; otherwise the materials' textures and colours go into one atlas (or, when
+  they all share one texture, that texture with each texel given to the material whose faces cover
+  it). Each material is painted in one of the pilot's three colours (its luminance in that paint
+  mask channel) or keeps its own colours (RGBStatic): chosen per material on the Materials page,
+  else by the material's `extras.de_paint` (-1 own, 0-2 a pilot colour: a Blender custom
+  property), else all own colours for textured files and one pilot colour per material for
+  untextured ones (FINDINGS 710). The reflection mask is glTF's metallic (factor times the
+  metallic-roughness texture's blue) in the texel's paint channel (FINDINGS 711). Images named
+  `PaintMask`, `ReflectionMask` or `Bump` (or material extras `de_paint_mask`, `de_reflection_mask`,
+  `de_bump`) are used as such; an image a material uses as metallic-roughness or occlusion is not
+  (exporters pack and rename those).
+- Glow: glTF emission (`emissiveFactor` x `KHR_materials_emissive_strength` x `emissiveTexture`)
+  goes into a `Glow` image in the model texture's layout; LOD0's faces showing it become a `Glow`
+  Mesh\Standard beside the LODs (as Gargoyle's wing mesh sits beside them) with the body's deform
+  channels, one Add stage of that image and a `GlowFactor` child, which draws its passes into the
+  glow layer (FINDINGS 92, 740). Shipped robots glow only through effects and specular passes.
 - Hitboxes: an empty `Sphere:<affector>` under a joint moves that sphere to the joint's bone (its
   scale the falloff, in metres; the second of a name the second sphere, Blender's `.001` ignored);
   further ones named `GetHitAffector...` or after an attack prefix the fighter scripts gather
@@ -381,6 +402,53 @@ they can be redone.
   Rigify DEF bones in an A-pose with rolls and twist bones, Idle / Walk / Punch) import onto Jaguar,
   Katana and Pyros, show textured in the HAR editor, in Choose Creature (picture, title, text, paint
   jobs) and in `openbg-fight` (`--model` picks a paint job).
+
+- Verified (2026-11-15): Shadow, the One Must Fall 2097 robot, from the user's AI-generated model
+  (`mods/shadow/blender/shadow-model.fbx`: 5,406 triangles, no rig, texture or animation) prepared
+  in Blender (`mods/shadow/blender/prepare_shadow.py`: all 5,406 triangles, Mixamo bones at joints
+  measured from the mesh in its T-pose, automatic weights through a voxel proxy, six materials
+  sharing one generated 1024 texture with `de_paint` and metallic set, glowing studs in their own
+  colours) imports onto Katana in batch (`mods/shadow/build.sh`: bones by name and the Mixamo preset;
+  mirror and turn from the skeleton, the facing from the feet with their toes, FINDINGS 730), with a
+  second paint job from an image and its Choose Creature panel (a Blender-rendered picture); it lists
+  in Choose Creature, and fights in `openbg-fight` in each pilot's colours, as player and as AI, hits
+  landing both ways (`editor-har-import-tests <Data> --check shadow.glb Katana`: limbs on the base's,
+  worst edge stretch 1.21 of the base's, 4 of 1,865 planted samples sliding).
+- Verified (2026-11-15, later): Shadow's 2097 moves are built by `build.sh` alone: Blender actions
+  (`animate_shadow.py`) replace Katana's Standing and add his casts and afterimage poses as new
+  sequences, `--import-ghost` hangs five afterimages under the projectile actor, and `--har-script
+  script/shadow.bgs` adds the states, inputs, AI choices and the projection; both classes compile.
+  In `openbg-fight` each special lands by scripted input against an idle Jaguar 300 units away, the
+  AI casts them, and AI matches repeat byte for byte (FINDINGS 741-746).
+
+### 5.6 Help topics for add-on content
+The in-game Help lists every Description of COREMeshes' `HelpEntry` cast in any loaded file, as a
+tree of each file's own hierarchy, each topic's page its large representation (a ControlCreator;
+FINDINGS 770-772). An add-on adds topics with nothing but those structures; the editor writes them.
+- **Placing.** A file's hierarchy holds only its own objects, so an add-on cannot hang a topic under
+  OMFHelp's "6. HAR (Robot) Reference". The editor writes an **anchor**: a topic of the same name at
+  the same place whose page is the base topic's (a pool reference to its ControlCreator), and puts the
+  new topics under it. OpenBG's Help merges a topic of another file with the same name and place into
+  the first one (`game::topic_tree`), so Shadow lists among the eight robots; the original would show
+  the anchor as a second "6. HAR (Robot) Reference" holding only the add-on's topics (FINDINGS 773-774).
+- **Pages file** (`ed::parse_help_file`; `mods/shadow/help.txt`): `== <path>` starts a topic, its path
+  the names from the Help root separated by `/`, base topics first; then optional `title:` (a heading
+  in the robot pages' 18-pixel text), `image:` (`picture`: the HAR's Choose Creature picture;
+  `base:<name>`: an image of OMFHelp's, referenced, not copied; or a PNG/BMP imported as the topic's
+  own), `page: <base topic path>` (show that page instead of text, as Special Attacks does) and
+  `align: left`; then the text, blank lines kept. `#` lines are comments. Text is stored as the
+  shipped pages are: CR LF lines, a space for a blank line, a blank first line under a title or picture.
+- **Writing** (`ed::write_help`): every path, parent, page and image is checked before anything is
+  written; a topic copies a shipped leaf topic (fresh GUIDs, the cast kept), its page a shipped
+  ControlCreator and Value\String renamed and refilled (layout 2, centred or left, 13-pixel text,
+  images at 0.75 as the robot pages). Writing a topic again updates it in place.
+- **Batch:** `--har-help pages.txt` (repeatable) on the HAR opened, made or imported. **Panel:** the HAR
+  document's Help tab loads or exports a pages file and edits each page's title and text.
+- Pilots: the shipped Help has no per-pilot topics (only the generic "Selecting a Pilot", "Pilot Stats"
+  and "Picking the Right Pilot"), so a pilot add-on needs none; the same file format would add one.
+- Verified (2026-11-15): Shadow's 14 topics (an anchor and 13 under it) list under "6. HAR (Robot)
+  Reference" between Pyros and Warlord with his picture, Quick Reference, and Special and Super
+  Attacks pages; without add-ons the Help screen is byte-identical to before (`editor-help` test).
 
 ## 6. Prerequisites and risks
 1. **Lossless writing.** Fix the 49 of 65 files whose JSON round trip loses 2-32 bytes, or have the
@@ -541,3 +609,12 @@ Progress (2026-11-06, first editor iteration, `openbg-editor`; DEVELOPING.md "Th
   contact correction in retargeting, several paint jobs (and the HAR preview shows the selected one),
   the Choose Creature panel, new hitboxes, Gargoyle's wings. Not yet: file animations for the wings,
   a walk speed that follows a robot's leg length.
+- **Validation pass, editor to game (2026-11-15):** a new pilot (Major Kreissack, OMF 2097's villain)
+  made from start to finish with the editor's scripted options, a photo cut-out imported, a one-match
+  tournament against him with quotes and an unlock, then checked in the game (Choose Pilot locked,
+  locked-visible and unlocked, RECON DATA, playing as him, him as an AI opponent with his quotes and
+  HUD photo, the unlock notification) and in Play-in-editor. It added scripted fields for pilots
+  (`--pilot-set`, the console's `set`) and tournaments (`--tournament-set`), Play-in-editor pilots
+  (`--play-pilot`, `--play-opponent-pilot`); the photo import now weighs colours by alpha (the
+  colour under transparent pixels bled into the edges), the pilot preview shows the whole photo (it
+  cropped it to fill the panel), and `openbg-fight` finds add-on pilots.

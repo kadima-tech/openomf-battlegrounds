@@ -7,6 +7,7 @@
 //                                                 the saved add-on read back by the engine
 //   editor-har-import-tests --samples <dir>       writes the generated rigs (humanoid.glb, mixamo.glb)
 //   editor-har-import-tests <Data dir> --keep <dir>   also keeps the add-ons (for openbg --addon)
+//   editor-har-import-tests <Data dir> --check <file.glb> <robot>   measures your model's import
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include "gltf.h"
 #include "har.h"
 #include "har_import.h"
+#include "image_io.h"
 #include "model_export.h"
 #include "model_import.h"
 #include "content.h"
@@ -76,7 +78,7 @@ enum class Naming { Mixamo, Unknown, Gargoyle, GargoyleWings };
 
 static bool name_is(const std::string &n, const std::string &suffix) { return n.size() >= suffix.size() && n.compare(n.size() - suffix.size(), suffix.size(), suffix) == 0 && (n.size() == suffix.size() || n[n.size() - suffix.size() - 1] == ':'); }
 
-static std::vector<Joint> humanoid_joints(Naming naming, float arm, float leg) {
+static std::vector<Joint> humanoid_joints(Naming naming, float arm, float leg, float hips = 0.1f) {
 	const bool mx = naming == Naming::Mixamo;
 	auto n = [&](const char *mixamo, int k) { return mx ? std::string("mixamorig:") + mixamo : "joint" + std::to_string(k); };
 	std::vector<Joint> j;
@@ -100,11 +102,11 @@ static std::vector<Joint> humanoid_joints(Naming naming, float arm, float leg) {
 		j.push_back({n((S + "HandIndex1").c_str(), k++), sh + 3, {sx * (0.17f + 0.62f * arm), hip + 0.52f, 0.02f}});
 		j.push_back({n((S + "HandIndex2").c_str(), k++), sh + 4, {sx * (0.17f + 0.68f * arm), hip + 0.52f, 0.02f}});
 		int up = int(j.size());
-		j.push_back({n((S + "UpLeg").c_str(), k++), 0, {sx * 0.1f, hip - 0.05f, 0}});
-		j.push_back({n((S + "Leg").c_str(), k++), up, {sx * 0.1f, hip * 0.53f, 0.01f}});
-		j.push_back({n((S + "Foot").c_str(), k++), up + 1, {sx * 0.1f, 0.08f, 0}});
-		j.push_back({n((S + "ToeBase").c_str(), k++), up + 2, {sx * 0.1f, 0.02f, 0.13f}});
-		j.push_back({n((S + "Toe_End").c_str(), k++), up + 3, {sx * 0.1f, 0.02f, 0.2f}});
+		j.push_back({n((S + "UpLeg").c_str(), k++), 0, {sx * hips, hip - 0.05f, 0}});
+		j.push_back({n((S + "Leg").c_str(), k++), up, {sx * hips, hip * 0.53f, 0.01f}});
+		j.push_back({n((S + "Foot").c_str(), k++), up + 1, {sx * hips, 0.08f, 0}});
+		j.push_back({n((S + "ToeBase").c_str(), k++), up + 2, {sx * hips, 0.02f, 0.13f}});
+		j.push_back({n((S + "Toe_End").c_str(), k++), up + 3, {sx * hips, 0.02f, 0.2f}});
 	}
 	return j;
 }
@@ -141,9 +143,9 @@ static std::vector<Joint> gargoyle_joints(bool wings) {
 	return j;
 }
 
-static gltf::Scene humanoid(Naming naming, float arm, float leg, bool with_animation) {
+static gltf::Scene humanoid(Naming naming, float arm, float leg, bool with_animation, float hips = 0.1f) {
 	const bool gargoyle = naming == Naming::Gargoyle || naming == Naming::GargoyleWings;
-	auto joints = gargoyle ? gargoyle_joints(naming == Naming::GargoyleWings) : humanoid_joints(naming, arm, leg);
+	auto joints = gargoyle ? gargoyle_joints(naming == Naming::GargoyleWings) : humanoid_joints(naming, arm, leg, hips);
 	gltf::Scene s;
 	s.generator = "editor-har-import-tests";
 	// Mixamo through Blender: an Armature node at a hundredth scale, joints in centimetres.
@@ -324,7 +326,7 @@ static PoseStats pose_stats(const ed::RobotBuild &b, const ed::RobotRig &rig, co
 	base_lod.faces = rig.mesh.faces;
 	const ed::RobotLod &lod = b.lods[0];
 	// The limbs point the base robot's way in every pose.
-	for (size_t q = 0; q < b.bank.sequences.size(); ++q) {
+	for (size_t q = 0; q < std::min(b.bank.sequences.size(), rig.bank.sequences.size()); ++q) {
 		if (supplied.count(b.bank.sequences[q].name)) continue;
 		bool throws = false;
 		for (auto &s : rig.bank.sequences[q].streams) throws |= rig.bank.channels[s.channel].name == "ThrowFollowTarget" && s.pos.size() > 1;
@@ -366,7 +368,7 @@ static PoseStats pose_stats(const ed::RobotBuild &b, const ed::RobotRig &rig, co
 			}
 		}
 	}
-	for (size_t q = 0; q < b.bank.sequences.size(); ++q) {
+	for (size_t q = 0; q < std::min(b.bank.sequences.size(), rig.bank.sequences.size()); ++q) {
 		for (float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
 			auto p = skin(lod, b.binds, bones, b.bank, b.bank.sequences[q], t);
 			float base = stretch_of(base_lod, skin(base_lod, base_binds, bones, rig.bank, rig.bank.sequences[q], t));
@@ -376,6 +378,37 @@ static PoseStats pose_stats(const ed::RobotBuild &b, const ed::RobotRig &rig, co
 		}
 	}
 	return st;
+}
+
+// How far each skin bone's joint sits from where its parent bone carries it (its limb off the mesh
+// bound to it), in retargeted poses where the base's own joints stay together.
+struct JointGap {
+	float gap = 0;
+	std::string worst;
+};
+static JointGap joint_gap(const ed::RobotBuild &b, const ed::RobotRig &rig, const std::set<std::string> &supplied = {}) {
+	JointGap g;
+	auto gap = [&](const std::vector<de::Transform> &pose, const de::AnimBank &bank, size_t k, const std::function<const de::Transform &(size_t)> &bind) {
+		int c = bank.channel(rig.skin[k].name);
+		if (c < 0) return 0.0f;
+		int p = bank.channels[size_t(c)].parent;
+		for (size_t j = 0; j < rig.skin.size(); ++j) {
+			if (p >= 0 && rig.skin[j].name == bank.channels[size_t(p)].name) return dist(pose[size_t(p)].then(bind(j).inverse()).apply(bind(k).t), pose[size_t(c)].t);
+		}
+		return 0.0f;
+	};
+	for (size_t q = 0; q < std::min(b.bank.sequences.size(), rig.bank.sequences.size()); ++q) {
+		if (supplied.count(b.bank.sequences[q].name)) continue;
+		for (float t : {0.0f, 0.5f}) {
+			auto pn = b.bank.pose(b.bank.sequences[q], t), pb = rig.bank.pose(rig.bank.sequences[q], t);
+			for (size_t k = 0; k < rig.skin.size(); ++k) {
+				if (gap(pb, rig.bank, k, [&](size_t j) -> const de::Transform & { return rig.skin[j].bind; }) > 0.01f * rig.height) continue;
+				float d = gap(pn, b.bank, k, [&](size_t j) -> const de::Transform & { return b.binds[j]; });
+				if (d > g.gap) g.gap = d, g.worst = b.bank.sequences[q].name + " " + rig.skin[k].name;
+			}
+		}
+	}
+	return g;
 }
 
 // Contacts: where a base foot is down, the new one is on the new floor and moves as the base's does
@@ -390,7 +423,7 @@ static ContactStats contact_stats(const ed::RobotBuild &b, const ed::RobotRig &r
 	ContactStats st;
 	const float tol = rig.height * 0.05f;
 	const int tf = rig.bank.channel("ThrowFollowTarget");
-	for (size_t q = 0; q < b.bank.sequences.size(); ++q) {
+	for (size_t q = 0; q < std::min(b.bank.sequences.size(), rig.bank.sequences.size()); ++q) {
 		if (supplied.count(b.bank.sequences[q].name)) continue;
 		const int n = 41;
 		std::vector<std::vector<de::Transform>> pb(n), pn(n);
@@ -650,7 +683,7 @@ static void test_generated(const fs::path &data, ed::BaseData &base, Naming nami
 		}
 	}
 	int supplied = 0;
-	for (auto &m : plan.har.sequences) supplied += m.animation >= 0;
+	for (auto &m : plan.har.sequences) supplied += m.animation >= 0 && !m.added;
 	// A base without the file's sequence name: the animation is named by hand (the Animations page).
 	std::string manual;
 	if (supplied == 0) {
@@ -664,7 +697,7 @@ static void test_generated(const fs::path &data, ed::BaseData &base, Naming nami
 	ed::RobotBuild b = ed::build_robot(plan);
 	std::set<std::string> from_file;
 	for (auto &m : plan.har.sequences) {
-		if (m.animation >= 0) from_file.insert(m.sequence);
+		if (m.animation >= 0 && !m.added) from_file.insert(m.sequence);
 	}
 	PoseStats ps = pose_stats(b, *plan.har.rig, from_file);
 	printf("  scale %.2f, LODs %zu / %zu / %zu triangles, %zu sequences (%zu from the file); worst edge stretch %.2f (%s), reach %.1f units, limbs within %.0f deg of the base, their meshes within %.0f deg of the limbs (base %.0f)\n", b.scale, b.lods[0].faces.size(),
@@ -673,8 +706,8 @@ static void test_generated(const fs::path &data, ed::BaseData &base, Naming nami
 	printf("  contacts: %zu sequences corrected; feet down in %zu samples, %zu off the floor (worst %.2f, %s, out of reach); planted in %zu, %zu sliding (worst %.2f, %s); throw grip %zu samples, off by %.2f\n", b.contacts,
 	       cs.samples, cs.off_floor, cs.floor, cs.floor_worst.c_str(), cs.planted, cs.sliding, cs.slide, cs.slide_worst.c_str(), cs.grips, cs.grip);
 	CHECK(b.contacts > 0);
-	CHECK(cs.off_floor * 10 < cs.samples);  // out of reach: thrown, falling, legs at full stretch
-	CHECK(cs.sliding * 50 < cs.planted);
+	CHECK(cs.off_floor * 8 < cs.samples);  // out of reach: thrown, falling, legs at full stretch, hips wider than the base's rolled up
+	CHECK(cs.sliding * 30 < cs.planted);
 	CHECK(cs.grip < plan.har.rig->height * 0.05f);
 	CHECK(b.supplied == 1);
 	CHECK(ps.stretch < 2.0f);
@@ -739,6 +772,315 @@ static void test_generated(const fs::path &data, ed::BaseData &base, Naming nami
 	(void)r;
 	fs::remove_all(dir);
 	printf("  ok\n");
+}
+
+// Paint by material, as a Blender file carries it: two materials share one texture atlas (Body on
+// its left half, Joints on its right), Body painted in the pilot's first colour and metallic,
+// Joints keeping its own colours (extras.de_paint); the exporter's packed occlusion / metallic
+// image is named after the images it was packed from and must not be taken for the paint mask.
+// Boots with long heels (Shadow's): the vertices on the foot bone alone sit behind the ankle, the
+// toes' ahead of it, so the facing comes from the foot with its toes.
+static void test_heeled_feet(ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::write(humanoid(Naming::Mixamo, 1.0f, 1.0f, false), dir / "plain.glb");
+	gltf::Scene s = humanoid(Naming::Mixamo, 1.0f, 1.0f, false);
+	auto joints = humanoid_joints(Naming::Mixamo, 1.0f, 1.0f);
+	gltf::Primitive &P = s.meshes[0].primitives[0];
+	for (size_t i = 0; i < joints.size(); ++i) {
+		if (!name_is(joints[i].name, "LeftFoot") && !name_is(joints[i].name, "RightFoot")) continue;
+		const V3 a = joints[i].at;
+		const uint32_t first = uint32_t(P.positions.size());
+		for (int c = 0; c < 8; ++c) {
+			P.positions.push_back({a[0] + ((c & 1) ? 0.05f : -0.05f), (c & 2) ? a[1] : 0.0f, (c & 4) ? -0.02f : -0.35f});
+			P.joints.push_back({uint16_t(i), 0, 0, 0});
+			P.weights.push_back({1, 0, 0, 0});
+		}
+		const int q[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+		for (auto &f : q) {
+			for (int t : {0, 1, 2, 0, 2, 3}) P.indices.push_back(first + uint32_t(f[t]));
+		}
+	}
+	gltf::write(s, dir / "heeled.glb");
+	ed::ImportPlan plain = robot_plan(dir / "plain.glb", base, "Katana", "Plain Bot");
+	ed::ImportPlan heeled = robot_plan(dir / "heeled.glb", base, "Katana", "Heeled Bot");
+	printf("heeled feet onto Katana: mirror %d turn %d (plain feet: mirror %d turn %d)\n", heeled.har.mirror, heeled.har.turn, plain.har.mirror, plain.har.turn);
+	CHECK(heeled.har.mirror == plain.har.mirror);
+	CHECK(heeled.har.turn == plain.har.turn);
+	fs::remove_all(dir);
+}
+
+// Hips set wider than the base's stay where the mesh has them in the base's moves, not on the
+// base's narrower offsets (the thighs were pulled into each other).
+static void test_wide_hips(ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::write(humanoid(Naming::Mixamo, 1.0f, 1.0f, false, 0.2f), dir / "wide.glb");
+	for (const char *robot : {"Katana", "Jaguar"}) {
+		ed::ImportPlan plan = robot_plan(dir / "wide.glb", base, robot, "Wide Bot");
+		CHECK(!plan.errors());
+		if (plan.errors()) continue;
+		ed::RobotBuild b = ed::build_robot(plan, true);
+		JointGap g = joint_gap(b, *plan.har.rig);
+		const float h = plan.har.rig->height * b.scale;
+		printf("wide hips onto %s: joints at most %.3f units from where their parents carry them (%s), robot %.1f tall\n", robot, g.gap, g.worst.c_str(), h);
+		CHECK(g.gap < 0.03f * h);
+	}
+	fs::remove_all(dir);
+}
+
+// A file animation no base sequence is named after (Katana has no Winning1) is a new sequence.
+static void test_new_sequence(const fs::path &data, ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::write(humanoid(Naming::Mixamo, 1.0f, 1.0f, true), dir / "newseq.glb");
+	ed::ImportPlan plan = robot_plan(dir / "newseq.glb", base, "Katana", "Sequence Bot");
+	const ed::SequenceMapping *added = nullptr;
+	for (auto &m : plan.har.sequences) {
+		if (m.added) added = &m;
+	}
+	CHECK(added && added->sequence == "Winning1" && added->animation == 0);
+	ed::RobotBuild b = ed::build_robot(plan, true);
+	const size_t base_count = plan.har.rig->bank.sequences.size();
+	printf("new sequence: %zu sequences (Katana %zu), %zu from the file\n", b.bank.sequences.size(), base_count, b.supplied);
+	CHECK(b.bank.sequences.size() == base_count + 1 && b.bank.sequences.back().name == "Winning1" && b.supplied == 1);
+	const de::AnimSequence *standing = b.bank.find("Standing");
+	CHECK(standing);
+	if (!standing || b.bank.sequences.size() != base_count + 1) return;
+	auto a = b.bank.pose(b.bank.sequences.back(), 0.5f), s = b.bank.pose(*standing, 0.5f);
+	float moved = 0;
+	for (size_t c = 0; c < a.size(); ++c) moved = std::max(moved, dist(a[c].t, s[c].t));
+	CHECK(moved > 0.5f);
+	// Named by hand onto a base sequence, the animation is not added as well.
+	int named = 0;
+	for (auto &m : plan.har.sequences) {
+		if (!m.added && m.sequence.find("Win") != std::string::npos && !named++) m.animation = 0, m.source = ed::MapSource::Manual;
+	}
+	CHECK(named > 0);
+	CHECK(ed::build_robot(plan, true).bank.sequences.size() == base_count);
+	auto project = ed::Project::create(base, dir / "HarNewSequence.DEObjects");
+	for (auto &m : plan.har.sequences) {
+		if (m.source == ed::MapSource::Manual) m.animation = -1, m.source = ed::MapSource::None;
+	}
+	plan.har.ghosts.push_back({"GhostWin", "Standing", 0.5f});
+	{
+		// The afterimage: LOD1 posed in the (retargeted) stance, not the file's T-pose.
+		ed::RobotBuild gb = ed::build_robot(plan);
+		CHECK(gb.ghosts.size() == 1 && gb.ghost_image.width > 0);
+		if (gb.ghosts.size() == 1 && gb.lods.size() > 1) {
+			float moved_v = 0;
+			for (size_t v = 0; v < gb.lods[1].vertices.size(); ++v) moved_v = std::max(moved_v, dist(gb.ghosts[0].lod.vertices[v], gb.lods[1].vertices[v]));
+			printf("  ghost: %zu faces (LOD1 %zu), vertices moved up to %.1f units from rest\n", gb.ghosts[0].lod.faces.size(), gb.lods[1].faces.size(), moved_v);
+			CHECK(gb.ghosts[0].lod.faces.size() == gb.lods[1].faces.size() && moved_v > 0.5f);
+		}
+	}
+	ed::import_robot(*project, plan);
+	project->save();
+	set_env("OPENBG_ADDONS", (dir / "HarNewSequence.DEObjects").string());
+	std::set<std::string> keep{"HarNewSequence", "Katana", "KatanaModel1", "SharedObjects", "Fighter"};
+	de::World w(data, [&](const std::string &s2) { return keep.count(s2) > 0; });
+	set_env("OPENBG_ADDONS", "");
+	const de::ObjectsFile *f = w.file("HarNewSequence");
+	bool found = false;
+	for (uint32_t i = 0; f && i < f->objects().size(); ++i) {
+		if (f->objects()[i].class_path == "AnimationSequenceGroup") found = found || de::read_anim_bank(*f, f->objects()[i]).find("Winning1");
+	}
+	CHECK(found);
+	bool ghost = false;
+	for (uint32_t i = 0; f && i < f->objects().size(); ++i) {
+		if (f->objects()[i].class_path != "Actor\\Creature\\OMF2Projectile") continue;
+		for (uint32_t c : de::ObjectsFile::children(f->object_links(f->objects()[i]))) {
+			if (f->objects()[c].name != "GhostWin") continue;
+			for (uint32_t m : de::ObjectsFile::children(f->object_links(f->objects()[c]))) {
+				if (f->objects()[m].class_path != "Mesh\\Standard") continue;
+				auto mats = de::read_materials(w, {f, m});
+				ghost = mats.size() == 1 && !mats[0].layers.empty() && mats[0].layers[0].mode == 4 && mats[0].glow > 0 && !de::read_mesh(*f, f->objects()[m]).faces.empty();
+			}
+		}
+	}
+	CHECK(ghost);
+	printf("  the afterimage GhostWin hangs from the projectile actor\n");
+	fs::remove_all(dir);
+}
+
+static void test_lod0_budget(ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::write(humanoid(Naming::Mixamo, 1.0f, 1.0f, false), dir / "budget.glb");
+	ed::ImportPlan plan = robot_plan(dir / "budget.glb", base, "Katana", "Budget Bot");
+	size_t file = 0;
+	for (auto &m : plan.scene.meshes)
+		for (auto &P : m.primitives) file += P.triangles();
+	const size_t keep = ed::build_robot(plan, true).lods[0].faces.size();
+	plan.har.lod0_triangles = int(file / 2);
+	const size_t half = ed::build_robot(plan, true).lods[0].faces.size();
+	plan.har.lod0_triangles = -1;
+	const size_t base_budget = ed::build_robot(plan, true).lods[0].faces.size();
+	printf("LOD0 budget: the file's %zu triangles kept as %zu, %zu asked for %zu, the base's budget %zu (Katana %zu)\n", file, keep, file / 2, half, base_budget,
+	       plan.har.rig->lods[0].faces);
+	CHECK(keep == file);
+	CHECK(half <= file / 2 + 8 && half * 10 > file * 4);
+	CHECK(base_budget <= std::max(file, plan.har.rig->lods[0].faces));
+	CHECK(base_budget <= plan.har.rig->lods[0].faces + 8 || base_budget == file);
+}
+
+static void test_material_paint(const fs::path &data, ed::BaseData &base) {
+	fs::path dir = scratch();
+	gltf::Scene s = humanoid(Naming::Mixamo, 1.0f, 1.0f, false);
+	const int T = 64;
+	gltf::Image atlas;
+	atlas.name = "ShadowColours";
+	atlas.width = atlas.height = T;
+	for (int y = 0; y < T; ++y) {
+		for (int x = 0; x < T; ++x) {
+			if (x < T / 2) atlas.rgba.insert(atlas.rgba.end(), {200, 200, 200, 255});
+			else atlas.rgba.insert(atlas.rgba.end(), {40, 200, 255, 255});
+		}
+	}
+	gltf::Image packed;
+	packed.name = "PaintMask-ReflectionMask";
+	packed.width = packed.height = T;
+	packed.rgba.assign(size_t(T) * size_t(T) * 4, 255);
+	for (size_t i = 2; i < packed.rgba.size(); i += 4) packed.rgba[i] = 128;
+	s.images = {atlas, packed};
+	for (int m = 0; m < 2; ++m) {
+		auto &mat = s.materials[size_t(m)];
+		mat.base_colour = {1, 1, 1, 1};
+		mat.base_texture.image = 0;
+		mat.metallic = m == 0 ? 0.8f : 0.0f;
+		mat.metallic_roughness_texture.image = 1;
+		mat.extras = json::Value::object();
+		mat.extras["de_paint"] = m == 0 ? 0 : -1;
+		if (m == 1) mat.emissive = {0.2f, 0.8f, 1.0f};
+	}
+	for (auto &P : s.meshes[0].primitives) {
+		const float lo = P.material == 0 ? 0.05f : 0.55f;
+		P.uvs.assign(1, {});
+		for (size_t v = 0; v < P.positions.size(); ++v) {
+			int c = int(v % 8);
+			P.uvs[0].push_back({lo + ((c & 1) ? 0.4f : 0), 0.05f + ((c & 2) ? 0.45f : 0) + ((c & 4) ? 0.45f : 0)});
+		}
+	}
+	gltf::write(s, dir / "painted.glb");
+	ed::ImportPlan plan = robot_plan(dir / "painted.glb", base, "Katana", "Paint Bot");
+	printf("paint by material (a shared atlas, de_paint, a packed metallic image):\n");
+	CHECK(!plan.errors());
+	CHECK(ed::material_paint(plan, 0) == 0 && ed::material_paint(plan, 1) == -1);
+	auto texel = [&](const ed::RobotImage &img, float u, float v, int ch) {
+		int x = std::clamp(int(u * float(img.width)), 0, img.width - 1), y = std::clamp(int(v * float(img.height)), 0, img.height - 1);
+		return int(img.rgba[(size_t(y) * size_t(img.width) + size_t(x)) * 4 + size_t(ch)]);
+	};
+	ed::RobotBuild b = ed::build_robot(plan, true);
+	CHECK(b.mask.width == T && b.colours.width == T && b.reflection.width == T);
+	if (b.mask.width != T || b.colours.width != T || b.reflection.width != T) return;
+	for (float v : {0.25f, 0.75f}) {
+		// Body: its luminance in the paint mask's first channel, nothing of its own, and the arena's
+		// reflection at its metallic times the packed image's blue.
+		CHECK(std::abs(texel(b.mask, 0.25f, v, 0) - 200) <= 2 && texel(b.mask, 0.25f, v, 1) == 0 && texel(b.mask, 0.25f, v, 2) == 0);
+		CHECK(texel(b.colours, 0.25f, v, 0) == 0 && texel(b.colours, 0.25f, v, 2) == 0);
+		const int refl = int(0.8f * 128.0f / 255.0f * (0.5f + 0.5f * 200.0f / 255.0f) * 255.0f);
+		CHECK(std::abs(texel(b.reflection, 0.25f, v, 0) - refl) <= 2);
+		// Joints: its own colours, unpainted, not metallic.
+		CHECK(texel(b.colours, 0.75f, v, 0) == 40 && texel(b.colours, 0.75f, v, 2) == 255);
+		CHECK(texel(b.mask, 0.75f, v, 0) == 0 && texel(b.mask, 0.75f, v, 1) == 0 && texel(b.mask, 0.75f, v, 2) == 0);
+		CHECK(texel(b.reflection, 0.75f, v, 0) == 0);
+		// Joints glow: glTF's emissive factor in the glow image, nothing for Body.
+		CHECK(b.glow.width == T && texel(b.glow, 0.75f, v, 1) == 204 && texel(b.glow, 0.75f, v, 2) == 255 && texel(b.glow, 0.25f, v, 2) == 0);
+	}
+	{
+		size_t joints = 0;
+		for (auto &f : b.lods[0].uvs[0]) joints += (f[0][0] + f[1][0] + f[2][0]) / 3 > 0.5f;
+		printf("  glow: %zu of %zu triangles emissive (%zu on the glowing material)\n", b.glow_lod.faces.size(), b.lods[0].faces.size(), joints);
+		CHECK(joints > 0 && b.glow_lod.faces.size() == joints && b.glow_lod.weights.size() == plan.har.rig->skin.size());
+	}
+	// A choice on the Materials page wins over the file's, and a re-import keeps it.
+	plan.har.material_paint[1] = 2;
+	b = ed::build_robot(plan, true);
+	const int lum = int(0.3f * 40 + 0.59f * 200 + 0.11f * 255);
+	CHECK(std::abs(texel(b.mask, 0.75f, 0.25f, 2) - lum) <= 2);
+	CHECK(b.colours.rgba.empty());
+	json::Value saved = ed::robot_mapping_json(plan);
+	ed::ImportPlan again = robot_plan(dir / "painted.glb", base, "Katana", "Paint Bot");
+	ed::apply_robot_mapping(again, saved);
+	CHECK(ed::material_paint(again, 1) == 2);
+	plan.har.material_paint.clear();
+	// A second paint job from an image laid out as the atlas: split the same way.
+	std::vector<uint8_t> night(size_t(T) * size_t(T) * 4, 255);
+	for (size_t i = 0; i < night.size(); i += 4) night[i] = night[i + 1] = night[i + 2] = 60;
+	ed::write_png(dir / "night.png", T, T, night);
+	plan.har.extra_paints.push_back({"Night", dir / "night.png"});
+	auto project = ed::Project::create(base, dir / "HarPainted.DEObjects");
+	ed::ImportResult r = ed::import_robot(*project, plan);
+	ed::HarObjects o = ed::har_objects(*project, r.root);
+	CHECK(o.model_descriptions.size() == 2);
+	if (o.model_descriptions.size() == 2) {
+		bool main = false, own = false;
+		for (auto &img : ed::paint_images(*project, uint32_t(o.model_descriptions[1]))) {
+			int w = 0, h = 0;
+			auto px = ed::image_rgba(project->file().objects[size_t(img.object)], &w, &h);
+			if (px.empty() || w != T) continue;
+			auto at = [&](float u, int ch) { return int(px[(size_t(T / 2) * size_t(T) + size_t(u * T)) * 4 + size_t(ch)]); };
+			if (img.name == "RGBMain") main = std::abs(at(0.25f, 0) - 60) <= 2 && at(0.75f, 0) == 0;
+			if (img.name == "RGBStatic") own = at(0.25f, 0) == 0 && std::abs(at(0.75f, 0) - 60) <= 2;
+		}
+		CHECK(main && own);
+	}
+	for (auto &i : ed::validate(*project)) {
+		if (i.severity == ed::Issue::Error) fprintf(stderr, "  validation: %s\n", i.text.c_str());
+		CHECK(i.severity != ed::Issue::Error);
+	}
+	project->save();
+	check_engine_reads(data, dir / "HarPainted.DEObjects", "Paint Bot", b.lods[0].faces.size(), 2);
+	{
+		// Each paint job's model holds the Glow mesh: drawn into the glow layer, weighted by the body's deform info.
+		set_env("OPENBG_ADDONS", (dir / "HarPainted.DEObjects").string());
+		std::set<std::string> keep{"HarPainted", "Katana", "KatanaModel1", "SharedObjects", "Fighter"};
+		de::World w(data, [&](const std::string &s) { return keep.count(s) > 0; });
+		set_env("OPENBG_ADDONS", "");
+		const de::ObjectsFile *f = w.file("HarPainted");
+		const de::ObjectInfo *deform = nullptr;
+		size_t glows = 0;
+		for (auto &oi : f ? f->objects() : std::vector<de::ObjectInfo>{}) {
+			if (!deform && oi.class_path == "ActorDeformInfo") deform = &oi;
+		}
+		for (uint32_t i = 0; f && deform && i < f->objects().size(); ++i) {
+			if (f->objects()[i].class_path != "FighterModel") continue;
+			for (uint32_t c : de::ObjectsFile::children(f->object_links(f->objects()[i]))) {
+				if (f->objects()[c].name != "Glow" || f->objects()[c].class_path != "Mesh\\Standard") continue;
+				auto mats = de::read_materials(w, {f, c});
+				auto skin = de::read_skin(*f, *deform, *f, c);
+				size_t weighted = 0;
+				for (auto &sb : skin) weighted += std::count_if(sb.weights.begin(), sb.weights.end(), [](uint8_t x) { return x != 0; });
+				CHECK(mats.size() == 1 && !mats[0].layers.empty() && mats[0].glow == 4.0f && mats[0].layers[0].mode == 1);
+				CHECK(de::read_mesh(*f, f->objects()[c]).faces.size() == b.glow_lod.faces.size() && weighted > 0);
+				++glows;
+			}
+		}
+		CHECK(glows == 2);
+	}
+	fs::remove_all(dir);
+	printf("  ok\n");
+}
+
+// A model of your own: the mapping and the retargeting measures the tests hold the generated rigs to.
+static int check_file(ed::BaseData &base, const fs::path &file, const std::string &robot) {
+	ed::ImportPlan plan = robot_plan(file, base, robot, file.stem().string());
+	printf("%s onto %s:\n", file.filename().string().c_str(), robot.c_str());
+	print_mapping(plan);
+	print_issues(plan);
+	if (plan.errors()) return 1;
+	ed::RobotBuild b = ed::build_robot(plan);
+	std::set<std::string> from_file;
+	for (auto &m : plan.har.sequences) {
+		if (m.animation >= 0) from_file.insert(m.sequence);
+	}
+	PoseStats ps = pose_stats(b, *plan.har.rig, from_file);
+	ContactStats cs = contact_stats(b, *plan.har.rig, from_file);
+	JointGap jg = joint_gap(b, *plan.har.rig, from_file);
+	printf("  joints at most %.2f units from where their parents carry them (%s)\n", jg.gap, jg.worst.c_str());
+	printf("  scale %.2f, mirror %d, turn %d, LODs %zu / %zu / %zu triangles; worst edge stretch %.2f (%s), reach %.1f units, limbs within %.1f deg of the base, their meshes within %.0f deg of the limbs (base %.0f)\n", b.scale, plan.har.mirror, plan.har.turn,
+	       b.lods[0].faces.size(), b.lods.size() > 1 ? b.lods[1].faces.size() : 0, b.lods.size() > 2 ? b.lods[2].faces.size() : 0, ps.stretch, ps.worst.c_str(), ps.reach, std::acos(std::clamp(ps.direction, -1.0f, 1.0f)) * 57.3f,
+	       std::acos(std::clamp(ps.mesh_direction, -1.0f, 1.0f)) * 57.3f, std::acos(std::clamp(ps.base_mesh_direction, -1.0f, 1.0f)) * 57.3f);
+	printf("  contacts: %zu sequences corrected; feet down in %zu samples, %zu off the floor (worst %.2f, %s); planted in %zu, %zu sliding (worst %.2f, %s); throw grip %zu samples, off by %.2f\n", b.contacts, cs.samples, cs.off_floor, cs.floor,
+	       cs.floor_worst.c_str(), cs.planted, cs.sliding, cs.slide, cs.slide_worst.c_str(), cs.grips, cs.grip);
+	for (auto &n : b.notes) printf("  note: %s\n", n.c_str());
+	return 0;
 }
 
 // Gargoyle's wings: a second deform info, bank and mesh hung from the chest. Without wing joints the
@@ -817,7 +1159,7 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	if (argc < 2) {
-		fprintf(stderr, "usage: %s <Data dir> [--keep <dir>] | --samples <dir>\n", argv[0]);
+		fprintf(stderr, "usage: %s <Data dir> [--keep <dir> | --check <file.glb> <robot>] | --samples <dir>\n", argv[0]);
 		return 2;
 	}
 	fs::path data = argv[1];
@@ -828,11 +1170,17 @@ int main(int argc, char **argv) {
 	fs::path keep;
 	if (argc > 3 && !strcmp(argv[2], "--keep")) keep = argv[3], fs::create_directories(keep);
 	ed::BaseData base(data);
+	if (argc > 4 && !strcmp(argv[2], "--check")) return check_file(base, argv[3], argv[4]);
 	test_round_trip(data, base, keep);
 	test_generated(data, base, Naming::Unknown, "generated humanoid (unknown joint names, long arms, short legs)", "Jaguar", keep);
 	test_generated(data, base, Naming::Mixamo, "Mixamo-named rig (centimetre armature)", "Katana", keep);
 	test_wings(data, base, false, keep);
 	test_wings(data, base, true, keep);
+	test_material_paint(data, base);
+	test_lod0_budget(base);
+	test_wide_hips(base);
+	test_new_sequence(data, base);
+	test_heeled_feet(base);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

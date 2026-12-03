@@ -10,6 +10,18 @@ The artwork is original and available before the player's disc is unpacked. Its
 left rail carries the brand and schematic; the main panel has ISO/drop and CD
 actions, three preparation stages, launch, and contextual errors. Settings shows
 the local install folder; Help explains disc requirements and first-time setup.
+
+The mod screen (service bay 02, "Fit out your arena.") reuses that layout: the same left rail and
+header, then an ADD-ONS panel shaped like the setup stages (mono heading with LOAD ORDER and the
+amber active count, hairline-divided numbered rows). Each row has an amber square check box (filled
+with a black tick when enabled, a muted outline when not), the file's stem in semibold (dimmed when
+off) with a small outlined mono origin badge (MODS FOLDER, ADDED, CHECKOUT), an "Adds pilot …"
+line, a mono size and path line truncated in the middle, an amber warning line for a missing,
+invalid or shadowed file, and three small outlined square tool buttons (up, down, remove) at the
+right. Below: a dashed amber **Add mod…** button (the ISO panel's style, 52 px high) beside an
+ivory-outlined **Open mods folder**, then the full-width amber launch bar reading "Play with N
+mods" ("Play without mods", or "Set up the game first" without an installation). The footer's
+**Mods** link (beside Settings) switches to it and back ("Game" / "Setup").
 CDs are recognized by the game's installer GUID. A verified ready installation
 opens directly into the engine without displaying the setup window.
 
@@ -185,8 +197,8 @@ and `theme::apply_style()`, the Dear ImGui style function; the custom-drawn cont
   #4ec9b0, members #9cdcfe.
 - **Read-only pilot:** the pilot editor with a "BASE GAME - READ-ONLY" badge by the heading, a banner
   with "Copy to Add-on..." (accent), and dimmed, disabled fields.
-- **Asset editors:** the pilot editor puts a tall in-engine preview (photo, or the robot in the
-  pilot's paint) with a "Preview (in-engine)" footer on the left, and on the right the heading, tabs
+- **Asset editors:** the pilot editor puts a tall in-engine preview (the whole photo, fitted and standing
+  on the footer as Choose Pilot frames it, or the robot in the pilot's paint) with a "Preview (in-engine)" footer on the left, and on the right the heading, tabs
   (General / Attributes / AI Traits / Paint / Casts & Flags) over a violet underline, and a footer of
   validation chips.
 - **Tournament editor:** three columns. Left, a "SESSION MASTER" tree (the tournament with an amber
@@ -201,14 +213,15 @@ and `theme::apply_style()`, the Dear ImGui style function; the custom-drawn cont
   Validation link jumps to outlined in the accent; "Edit user blocks" turns it into a monospace text
   box whose Apply refuses edits outside the blocks.
 - **HAR editor:** the pilot editor's shape: the robot (the game's fighter shader, drag to turn, an
-  animation dropdown in the footer) on the left with its spheres drawn on their bones (attack
+  animation dropdown and a 150 px colours dropdown in the footer: "Demo colours" or "<Pilot>'s colours",
+  each row led by the three colours as 12 px swatches) on the left with its spheres drawn on their bones (attack
   spheres #ff6b6b, body spheres #6bb8ff, as 1 px outlines with a centre dot; the selected one
   orange, filled and 2.5 px); tabs General / Movement / Inputs / Hitboxes / Sounds / Paint / Script
   on the right. Inputs: a sequence list beside step cards of a 3 x 3 direction pad (lit cells
   #3a3566), six button toggles (grey any, green pressed, dark red released) and four timing fields.
   General has a "Choose Creature" section: Title, a word-wrapped Description box and the 512 x 128
   picture shown at the form's width, with ghost "Import PNG/BMP" and "Render from the model" buttons
-  (four poses of the selected paint job, 128 px tiles on a dark violet gradient). Paint is a table of
+  (four poses of the selected paint job in the preview's colours, 128 px tiles on a dark violet gradient). Paint is a table of
   paint jobs (name, its model with "(in the add-on)" or "the base robot's (read-only)" dimmed; the
   selected row is the one the preview draws, its name after the robot's above the preview), then the
   selected job's images as label / size / ghost Import and Export buttons, and a name field with an
@@ -227,6 +240,9 @@ and `theme::apply_style()`, the Dear ImGui style function; the custom-drawn cont
   Hitboxes page wraps its explanation, shows "placed from the file" / "new" (green) / "left out"
   (amber) chips, and lists new spheres (a + icon, "new, like <base sphere>" in green) and left-out
   ones (an amber warning icon, "left out: <reason>", the reason as a tooltip) before the base's.
+  For a robot the Materials page starts with a wrapped, dimmed explanation and its table's middle
+  column is "Painted with": a 180 px combo per material (Its own colours, Pilot colour 1-3), the
+  rows' text aligned to the combos.
 - **Arena viewports:** the game's renderer fills each pane (lit, unlit, or collision: flat-shaded
   surfaces and affector meshes on #121318). Dark overlay buttons at the top left (layout, view,
   shading, Show menu) and top right (move / rotate gizmo, magnet snap, maximise); the arena's name

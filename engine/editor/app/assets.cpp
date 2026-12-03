@@ -1,11 +1,18 @@
 #include "assets.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <map>
+#include <set>
+#include <sstream>
 
+#include "content.h"
 #include "har.h"
+#include "help.h"
 #include "image_io.h"
 #include "pilot.h"
+#include "script.h"
 #include "icons.h"
 #include "imgui_stdlib.h"
 #include "theme.h"
@@ -16,6 +23,14 @@
 using namespace theme;
 
 namespace {
+
+std::string read_text_file(const std::string &path) {
+	std::ifstream in(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+	if (!in) throw deo::Error("cannot read " + path);
+	std::stringstream ss;
+	ss << in.rdbuf();
+	return ss.str();
+}
 
 struct AssetDialogs {
 	bool tournament_open = false, har_open = false;
@@ -230,6 +245,13 @@ void assets_startup(Editor &e) {
 			}
 		}
 	}
+	// The HAR the --har-* options act on: the one opened, made or imported at start-up.
+	std::string har_target = o.open_har;
+	if (har_target.empty() && !o.new_har.empty()) {
+		std::string from;
+		split(o.new_har, &from, &har_target);
+	}
+	if (har_target.empty() && o.import_kind == "robot") har_target = o.import_name.empty() ? o.import_file.stem().string() : o.import_name;
 	if (!o.new_har.empty()) {
 		std::string from, name;
 		split(o.new_har, &from, &name);
@@ -238,11 +260,7 @@ void assets_startup(Editor &e) {
 		if (!exists) make_har(e, from, name);
 	}
 	if (!o.har_paints.empty()) {
-		std::string target = o.open_har;
-		if (target.empty() && !o.new_har.empty()) {
-			std::string from;
-			split(o.new_har, &from, &target);
-		}
+		const std::string target = har_target;
 		for (uint32_t h : ed::addon_hars(*e.project())) {
 			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
 			// "Job" makes a paint job (a copy of the first); "Job:Image=file.png" replaces one of its images.
@@ -274,11 +292,7 @@ void assets_startup(Editor &e) {
 		}
 	}
 	if (!o.har_title.empty() || !o.har_text.empty() || (!o.har_picture.empty() && o.har_picture != "render")) {
-		std::string target = o.open_har;
-		if (target.empty() && !o.new_har.empty()) {
-			std::string from;
-			split(o.new_har, &from, &target);
-		}
+		const std::string target = har_target;
 		for (uint32_t h : ed::addon_hars(*e.project())) {
 			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
 			ed::HarObjects ho = ed::har_objects(*e.project(), h);
@@ -295,12 +309,24 @@ void assets_startup(Editor &e) {
 			}
 		}
 	}
-	if (!o.har_constants.empty()) {
-		std::string target = o.open_har;
-		if (target.empty() && !o.new_har.empty()) {
-			std::string from;
-			split(o.new_har, &from, &target);
+	if (!o.har_help.empty()) {
+		const std::string target = har_target;
+		for (uint32_t h : ed::addon_hars(*e.project())) {
+			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
+			ed::HarObjects ho = ed::har_objects(*e.project(), h);
+			for (auto &file : o.har_help) {
+				try {
+					auto topics = ed::parse_help_file(read_text_file(file));
+					ed::write_help(*e.project(), topics, ed::read_presentation(*e.project(), ho).picture);
+					e.log(LogLine::Ok, std::to_string(topics.size()) + " Help topic(s) from " + std::filesystem::path(file).filename().string());
+				} catch (const std::exception &ex) {
+					e.log(LogLine::Error, "Help topics " + file + ": " + ex.what());
+				}
+			}
 		}
+	}
+	if (!o.har_constants.empty()) {
+		const std::string target = har_target;
 		for (uint32_t h : ed::addon_hars(*e.project())) {
 			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
 			ed::HarObjects ho = ed::har_objects(*e.project(), h);
@@ -316,6 +342,85 @@ void assets_startup(Editor &e) {
 				e.log(found ? LogLine::Ok : LogLine::Error, (found ? "Set " : "No tunable constant ") + spec);
 			}
 			ed::write_har(*e.project(), ho, d);
+		}
+	}
+	if (!o.har_scripts.empty()) {
+		const std::string target = har_target;
+		for (uint32_t h : ed::addon_hars(*e.project())) {
+			if (tutf8(e.project()->file().objects[h].info.name_text()) != target) continue;
+			ed::HarObjects ho = ed::har_objects(*e.project(), h);
+			for (auto &file : o.har_scripts) {
+				try {
+					auto sections = ed::parse_script_patch(read_text_file(file));
+					std::set<std::string> names;
+					for (auto &s : sections) names.insert(s.behavior);
+					for (auto &name : names) {
+						// The HAR's copy: the add-on Behavior of that name nearest its fighter behavior.
+						int beh = -1;
+						auto &objs = e.project()->file().objects;
+						for (size_t i = 0; i < objs.size(); ++i) {
+							if (objs[i].info.class_text() != "Behavior" || objs[i].info.name_text() != name) continue;
+							if (beh < 0 || std::abs(int(i) - ho.behavior) < std::abs(beh - ho.behavior)) beh = int(i);
+						}
+						if (beh < 0) throw deo::Error("no behavior " + name);
+						de::PCode code = ed::read_pcode(objs[size_t(beh)]);
+						ed::ScriptPatchResult r = ed::apply_script_patch(code, sections);
+						ed::write_behavior(*e.project(), uint32_t(beh), code, ed::behavior_global_targets(*e.project(), uint32_t(beh)));
+						e.log(LogLine::Ok, name + ": " + std::to_string(r.replaced) + " method(s) replaced, " + std::to_string(r.added) + " added" + (r.members ? ", members extended" : "") +
+						                       " from " + std::filesystem::path(file).filename().string());
+					}
+				} catch (const std::exception &ex) {
+					e.log(LogLine::Error, "Script patch " + file + ": " + ex.what());
+				}
+			}
+		}
+	}
+	if (!o.tournament_sets.empty() || !o.tournament_image.empty() || !o.tournament_icon.empty()) {
+		std::string target = o.open_tournament;
+		if (target.empty() && !o.new_tournament.empty()) {
+			std::string from;
+			split(o.new_tournament, &from, &target);
+		}
+		for (uint32_t t : ed::addon_tournaments(*e.project())) {
+			if (tutf8(e.project()->file().objects[t].info.name_text()) != target) continue;
+			ed::TournamentObjects to = ed::tournament_objects(*e.project(), t);
+			ed::Tournament tour = ed::read_tournament(*e.project(), to);
+			for (auto &spec : o.tournament_sets) {
+				auto eq = spec.find('=');
+				try {
+					if (eq == std::string::npos) throw deo::Error("give KEY=VALUE");
+					ed::set_tournament_field(*e.project(), tour, spec.substr(0, eq), spec.substr(eq + 1));
+				} catch (const std::exception &ex) {
+					e.log(LogLine::Error, "Tournament field " + spec + ": " + ex.what());
+				}
+			}
+			// The Choose Match image and list icon: the picture scaled to the image's size, as
+			// TournamentDocument::import_image does.
+			auto import = [&](const std::filesystem::path &path, int image, std::string *source, const char *what) {
+				if (path.empty()) return;
+				try {
+					if (image < 0) throw deo::Error("the tournament has no " + std::string(what));
+					ed::RgbaImage img = ed::load_image(path);
+					int w = 0, h = 0, type = 0;
+					ed::image_header(e.project()->file().objects.at(size_t(image)), &type, &w, &h);
+					if (w <= 0 || h <= 0) w = img.width, h = img.height;
+					ed::set_image_pixels(*e.project(), uint32_t(image), w, h, ed::resize_rgba(img.width, img.height, img.rgba, w, h),
+					                     path.filename().string());
+					*source = path.filename().string();
+					e.log(LogLine::Ok, "Imported " + path.filename().string() + " as the " + what + " (" + std::to_string(w) + " x " + std::to_string(h) + ")");
+				} catch (const std::exception &ex) {
+					e.log(LogLine::Error, "Cannot import " + path.filename().string() + ": " + ex.what());
+				}
+			};
+			import(o.tournament_image, to.image, &tour.image_source, "Choose Match image");
+			import(o.tournament_icon, to.icon, &tour.icon_source, "list icon");
+			try {
+				ed::write_tournament(*e.project(), to, tour);
+				if (!o.tournament_sets.empty()) e.log(LogLine::Ok, "Set " + std::to_string(o.tournament_sets.size()) + " field(s) of " + target);
+			} catch (const std::exception &ex) {
+				e.log(LogLine::Error, std::string("Cannot write the tournament: ") + ex.what());
+			}
+			break;
 		}
 	}
 	if (o.compile) compile_scripts(e);
