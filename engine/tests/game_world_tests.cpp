@@ -71,6 +71,44 @@ void test_held_value(game::World &w) {
 	check(!w.held_value(x, ref), "held_value: a cycle of former owners ends");
 }
 
+// A method's instance locals are freed at the next tick (World::destroy_closed_instances), once,
+// and their blocks come back zeroed; instances the engine keeps (members, natives') are not freed.
+void test_instance_reuse(game::World &w) {
+	vm::Instance inst;
+	vm::Executor ex(w.memory(), w, inst, 4096);
+	auto &mem = w.memory();
+
+	// An op 42 copy, destroyed as its frame ends: not reused within the tick, reused after it.
+	uint32_t a = w.new_local_instance(ex, 0, 0);
+	mem.set<uint32_t>(a, 0xdeadbeef);
+	w.destroy_instance(ex, a);
+	uint32_t b = w.new_local_instance(ex, 0, 0);
+	check(b != a, "instances: a destroyed local is not reused within the tick");
+	w.destroy_closed_instances();
+	uint32_t c = w.new_local_instance(ex, 0, 0);
+	check(c == a, "instances: after the tick its block is reused");
+	check(mem.get<uint32_t>(c) == 0, "instances: a reused block comes back zeroed");
+
+	// A SetupStack instance (new_instance), closed when its frame ends: freed too, arrays included.
+	uint32_t d = w.new_instance(ex, 0, 3);
+	w.close_instance(ex, d);
+	w.destroy_closed_instances();
+	check(w.new_instance(ex, 0, 3) == d, "instances: a closed SetupStack block (3 instances) is reused");
+
+	// Closed and destroyed in one tick: freed once, so two new locals get two blocks.
+	w.destroy_instance(ex, b);
+	w.close_instance(ex, b);
+	w.destroy_closed_instances();
+	uint32_t e = w.new_local_instance(ex, 0, 0), f = w.new_local_instance(ex, 0, 0);
+	check(e == b && f != b, "instances: a block closed twice is freed once");
+
+	// An instance the engine made for itself (a member, a native's): never freed.
+	uint32_t m = w.make_instance("CText", 1);
+	w.close_instance(ex, m);
+	w.destroy_closed_instances();
+	check(w.new_local_instance(ex, 0, 0) != m, "instances: a member instance is not freed");
+}
+
 }  // namespace
 
 int main() {
@@ -79,6 +117,7 @@ int main() {
 	{
 		game::World w(dir);
 		test_held_value(w);
+		test_instance_reuse(w);
 	}
 	printf("%s (%d failures)\n", failures ? "FAIL" : "OK", failures);
 	return failures != 0;

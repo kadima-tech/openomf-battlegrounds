@@ -2049,9 +2049,21 @@ std::string World::debug_histogram(size_t top) {
 
 void World::close_instance(vm::Executor &, uint32_t instance) { instances_closed_.push_back(instance); }
 
-// The arena never hands an instance's bytes out again, so destroying one only forgets its class.
+// A method's instance locals (SetupStack, op 42 copies), closed or destroyed when its frame ends,
+// are freed here, at the start of the next tick: the original frees them as the frame closes, so
+// nothing a script does may use them after that, and a tick later is later still. Each script
+// method that declared one used to leave a 256-byte block behind for good (8 MB every 1,000 frames
+// in a seven-fighter match). Only blocks the executor made are freed (frame_instances_ knows their
+// size), each once; members, finals and natives' instances stay.
 void World::destroy_closed_instances() {
-	for (uint32_t a : instances_closed_) instance_classes_.erase(a);
+	static const bool keep = getenv("OPENBG_KEEP_INSTANCES") != nullptr;  // debugging: never reuse them
+	for (uint32_t a : instances_closed_) {
+		instance_classes_.erase(a);
+		auto it = frame_instances_.find(a);
+		if (it == frame_instances_.end()) continue;
+		if (!keep) mem_.release(a, it->second);
+		frame_instances_.erase(it);
+	}
 	instances_closed_.clear();
 }
 
@@ -2435,7 +2447,9 @@ uint32_t World::final_instance(vm::Executor &ex, uint32_t index) {
 uint32_t World::new_instance(vm::Executor &ex, uint32_t class_index, uint32_t count) {
 	const vm::ScriptClass *cls = ex.current_class();
 	std::string name = cls && class_index < cls->code.classes.size() ? cls->code.classes[class_index].name : "";
-	return make_instance(name, count);
+	uint32_t a = make_instance(name, count);
+	frame_instances_[a] = vm::kNativeInstanceSize * (count ? count : 1);
+	return a;
 }
 
 // DE_CPCNodeClass::NewCopyInstance (op 42): `source` copied, an instance of the class it names.
@@ -2443,10 +2457,12 @@ uint32_t World::new_local_instance(vm::Executor &ex, uint32_t class_index, uint3
 	uint32_t a = vm::Host::new_local_instance(ex, class_index, source);
 	const vm::ScriptClass *cls = ex.current_class();
 	if (cls && class_index < cls->code.classes.size()) instance_classes_[a] = cls->code.classes[class_index].name;
+	frame_instances_[a] = vm::kNativeInstanceSize;
 	return a;
 }
 
-void World::destroy_instance(vm::Executor &, uint32_t instance) { instance_classes_.erase(instance); }
+// Freed with the closed instances, at the next tick (destroy_closed_instances).
+void World::destroy_instance(vm::Executor &, uint32_t instance) { instances_closed_.push_back(instance); }
 
 uint32_t World::make_instance(const std::string &name, uint32_t count) {
 	uint32_t n = count ? count : 1;

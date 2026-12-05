@@ -973,8 +973,16 @@ int main(int argc, char **argv) {
 				frame_ms = game::World::kFrameMs;
 				accum = 0;
 			} else if (accum >= game::World::kFrameMs) {
-				frame_ms = uint32_t(std::min(accum, 2000.0));
-				accum = accum > 2000 ? 0 : accum - frame_ms;
+				// Catch-up is bounded: a tick's cost grows with the time it advances, so making up
+				// a slow frame in the next one made that one slow too, and a seven-fighter match on a
+				// laptop spiralled into frames of 30 steps until the game stopped responding. Alone,
+				// a frame advances at most 100 ms and the rest is dropped (the game slows down
+				// instead); in a network game up to 250 ms, and the clock sync makes up the rest.
+				const auto ns = netgame.state();
+				const bool networked = ns == game::NetGame::State::Hosting || ns == game::NetGame::State::Joined || ns == game::NetGame::State::Connecting;
+				const double cap = networked ? 250.0 : 100.0;
+				frame_ms = uint32_t(std::min(accum, cap));
+				accum = accum > cap ? 0 : accum - frame_ms;
 			}
 			if (frame_ms == 0) {
 				SDL_Delay(1);
