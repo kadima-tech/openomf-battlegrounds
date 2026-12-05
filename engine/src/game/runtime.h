@@ -1092,6 +1092,7 @@ private:
 	std::map<std::string, uint64_t> missing_;
 	std::unordered_map<uint32_t, std::string> instance_classes_;
 	std::vector<uint32_t> instances_closed_;
+	std::unordered_map<uint32_t, uint32_t> frame_instances_;  // a method's instance locals: address -> bytes
 	std::set<const GameObject *> activated_;  // objects whose executors were started
 	std::vector<Brain *> pending_starts_;      // attached by a deferred enter_scene, not yet started
 	std::deque<std::unique_ptr<Brain>> brains_;
