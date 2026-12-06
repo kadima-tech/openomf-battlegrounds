@@ -109,6 +109,36 @@ void test_instance_reuse(game::World &w) {
 	check(w.new_local_instance(ex, 0, 0) != m, "instances: a member instance is not freed");
 }
 
+// scene_objects() and affectors() are reused until the scene can have changed (touch_scene):
+// entering the scene, a new child and a destroyed one show at once.
+void test_scene_lists(game::World &w) {
+	auto has = [](const std::vector<game::GameObject *> &v, const game::GameObject *o) { return std::find(v.begin(), v.end(), o) != v.end(); };
+	game::GameObject *root = w.create_child(nullptr, "Arena", "Actor");
+	root->is_actor = true;
+	check(!has(w.scene_objects(), root), "scene lists: an object not in the scene is not listed");
+	w.enter_scene(root);
+	check(has(w.scene_objects(), root), "scene lists: entering the scene shows at once");
+	auto before = w.scene_objects();
+	check(w.scene_objects() == before, "scene lists: asked again with nothing changed, the same list");
+
+	game::GameObject *hit = w.create_child(root, "HitSphere", "Affector\\Sphere");
+	hit->shape = game::GameObject::Shape::Sphere;
+	hit->groups = 0x1;  // an affector in no group is never walked
+	w.touch_scene();  // a shape set by hand, as the data's readers do before an object joins
+	check(has(w.scene_objects(), hit), "scene lists: a new child shows at once");
+	check(has(w.affectors(), hit), "scene lists: a new affector is listed");
+	int walked = 0;
+	w.walk_affectors(~0u, [&](game::GameObject *t, bool) { walked += t == hit; return true; });
+	check(walked == 1, "scene lists: walk_affectors meets the new affector");
+
+	w.destroy(hit);
+	check(!has(w.scene_objects(), hit), "scene lists: a destroyed child is gone at once");
+	check(!has(w.affectors(), hit), "scene lists: a destroyed affector is gone at once");
+	walked = 0;
+	w.walk_affectors(~0u, [&](game::GameObject *t, bool) { walked += t == hit; return true; });
+	check(walked == 0, "scene lists: walk_affectors no longer meets it");
+}
+
 }  // namespace
 
 int main() {
@@ -118,6 +148,7 @@ int main() {
 		game::World w(dir);
 		test_held_value(w);
 		test_instance_reuse(w);
+		test_scene_lists(w);
 	}
 	printf("%s (%d failures)\n", failures ? "FAIL" : "OK", failures);
 	return failures != 0;

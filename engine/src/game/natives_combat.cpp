@@ -392,6 +392,7 @@ void World::reset_attack_info(uint32_t a) {
 }
 
 void World::parented(GameObject *o, bool was_in_scene) {
+	touch_scene();
 	if (!o || was_in_scene || !in_scene(*o)) return;
 	std::function<void(GameObject *)> clear = [&](GameObject *x) {
 		x->affector_seq = 0;
@@ -432,7 +433,20 @@ std::vector<GameObject *> &World::shaped() {
 	return shaped_;
 }
 
+// The in-scene affectors in the order they joined; held until the scene can have changed
+// (scene_epoch_, see touch_scene). A copy: a caller's loop may change the scene.
 std::vector<GameObject *> World::affectors() {
+	if (affectors_epoch_ != scene_epoch_ || !affectors_ready_) {
+		affectors_cache_ = make_affectors();
+		affectors_epoch_ = scene_epoch_;
+		affectors_ready_ = true;
+	} else if (check_scene_cache() && make_affectors() != affectors_cache_) {
+		scene_cache_mismatch("affectors");
+	}
+	return affectors_cache_;
+}
+
+std::vector<GameObject *> World::make_affectors() {
 	PERF_ZONE("w.affectors");
 	std::vector<GameObject *> out;
 	for (GameObject *p : shaped()) {
@@ -446,7 +460,9 @@ std::vector<GameObject *> World::affectors() {
 		if (!o.affector_seq) o.affector_seq = ++affector_seq_;
 		out.push_back(&o);
 	}
-	std::stable_sort(out.begin(), out.end(), [](const GameObject *a, const GameObject *b) { return a->affector_seq < b->affector_seq; });
+	// Mostly in order already (shaped() is in creation order, and objects join in that order).
+	auto by_seq = [](const GameObject *a, const GameObject *b) { return a->affector_seq < b->affector_seq; };
+	if (!std::is_sorted(out.begin(), out.end(), by_seq)) std::stable_sort(out.begin(), out.end(), by_seq);
 	return out;
 }
 

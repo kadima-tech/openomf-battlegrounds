@@ -280,10 +280,40 @@ std::string World::class_path_of_handle(uint32_t h) {
 	return it == class_paths().end() ? std::string() : it->second;
 }
 
+// Held until the scene can have changed (scene_epoch_, see touch_scene); a copy, as before.
 std::vector<GameObject *> World::scene_objects() {
+	if (scene_objects_epoch_ != scene_epoch_ || !scene_objects_ready_) {
+		scene_objects_cache_ = make_scene_objects();
+		scene_objects_epoch_ = scene_epoch_;
+		scene_objects_ready_ = true;
+	} else if (check_scene_cache() && make_scene_objects() != scene_objects_cache_) {
+		scene_cache_mismatch("scene_objects");
+	}
+	return scene_objects_cache_;
+}
+
+// OPENBG_CHECK_SCENE_CACHE=1: each list reused from its cache is made again and compared; a
+// difference (a change to the scene that did not move scene_epoch_) is reported once per caller.
+bool World::check_scene_cache() {
+	static const bool on = getenv("OPENBG_CHECK_SCENE_CACHE") != nullptr;
+	return on;
+}
+
+void World::scene_cache_mismatch(const char *what) {
+	static std::map<std::string, uint64_t> seen;
+	if (seen[what]++ < 5) fprintf(stderr, "[scene cache] %s differs from a fresh one at frame %u\n", what, frame_);
+	// From here on the fresh list: the scene changed after all.
+	touch_scene();
+}
+
+std::vector<GameObject *> World::make_scene_objects() {
 	PERF_ZONE("w.scene_objects");
 	std::vector<GameObject *> out;
-	std::vector<GameObject *> todo(scene_roots.begin(), scene_roots.end());
+	std::vector<GameObject *> todo;
+	// Room for about as many as last time: the walk grows both lists a child list at a time.
+	out.reserve(scene_objects_hint_ + 64);
+	todo.reserve(2 * scene_objects_hint_ + 64);
+	todo.assign(scene_roots.begin(), scene_roots.end());
 	// Each object once: a stamp per walk instead of a set of the visited.
 	const uint32_t walk = ++scene_walk_;
 	for (size_t i = 0; i < todo.size(); ++i) {
@@ -298,6 +328,7 @@ std::vector<GameObject *> World::scene_objects() {
 		out.push_back(todo[i]);
 		todo.insert(todo.end(), todo[i]->children.begin(), todo[i]->children.end());
 	}
+	scene_objects_hint_ = out.size();
 	return out;
 }
 
@@ -324,6 +355,7 @@ void World::housekeeping() {
 }
 
 void World::destroy(GameObject *o) {
+	touch_scene();
 	PERF_ZONE("w.destroy");
 	if (!o) return;
 	replay_destroying(*this, *o);
@@ -404,6 +436,7 @@ GameObject *World::create(const std::string &name, const std::string &class_path
 		}
 	}
 	GameObject &g = objects_.emplace_back();
+	touch_scene();
 	g.name = name;
 	g.class_path = class_path;
 	g.handle = mem_.alloc(kObjectBlock);
@@ -471,6 +504,7 @@ uint32_t World::behavior_id(const de::ObjectRef &behavior) {
 
 GameObject *World::create_child(GameObject *parent, const std::string &name, const std::string &class_path) {
 	GameObject &g = objects_.emplace_back();
+	touch_scene();
 	g.name = name;
 	g.class_path = class_path;
 	g.handle = mem_.alloc(kObjectBlock);
@@ -518,6 +552,7 @@ GameObject *World::copy_tree(const GameObject &o, bool construct) {
 
 GameObject *World::copy_node(const GameObject &o) {
 	GameObject &g = objects_.emplace_back(o);
+	touch_scene();
 	g.copied = true;
 	g.copied_from = &o;
 	g.constructed = false;
@@ -839,6 +874,7 @@ std::string World::read_string(uint32_t a) {
 GameObject &World::make_object(const de::ObjectsFile *f, uint32_t i) {
 	auto &objs = f->objects();
 	GameObject &g = objects_.emplace_back();
+	touch_scene();
 	g.file = f;
 	g.index = i;
 	g.name = objs[i].name;
@@ -2097,14 +2133,23 @@ void World::tick(uint32_t ms) {
 		}
 		if (window) fprintf(stderr, "[call] --- frame %u\n", frame_);
 	}
+	// Each phase starts from fresh scene lists (touch_scene): engine code between natives may have
+	// changed the scene too.
+	touch_scene();
 	{ PERF_ZONE("tick.pass_scene"); pass_scene(nullptr, ms); }
+	touch_scene();
 	// Each session's update passes its own scene first (DE_CSession::Update's TemporalUpdate).
 	{ PERF_ZONE("tick.update_session"); update_session(*this); }
+	touch_scene();
 	use_clock(session ? session->obj : nullptr);
 	{ PERF_ZONE("tick.simple_physics"); simple_physics->tick(); }
+	touch_scene();
 	{ PERF_ZONE("tick.particles"); particles->step(); }
+	touch_scene();
 	{ PERF_ZONE("tick.start_brains"); start_pending_brains(); }
+	touch_scene();
 	{ PERF_ZONE("tick.housekeeping"); housekeeping(); }
+	touch_scene();
 	use_clock(session ? session->obj : nullptr);
 }
 
@@ -2161,11 +2206,15 @@ GameObject *World::encompasser_of(GameObject *a) {
 	return nullptr;
 }
 
-void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject *, bool)> &test) {
+// walk_affectors' plan: the in-scene affectors grouped under their encompassers (DE_CScene's
+// affector lists), with the groups each passes on.
+World::WalkPlan World::make_walk_plan() {
 	std::vector<GameObject *> list = affectors();
-	std::unordered_map<GameObject *, GameObject *> enc;
-	std::unordered_map<GameObject *, uint32_t> all;
-	std::unordered_map<GameObject *, std::vector<GameObject *>> subs;
+	WalkPlan plan;
+	auto &enc = plan.enc;
+	auto &all = plan.all;
+	auto &subs = plan.subs;
+	auto &top = plan.top;
 	for (GameObject *a : list) {
 		all[a] |= a->groups;
 		GameObject *e = encompasser_of(a);
@@ -2181,7 +2230,6 @@ void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject 
 		}
 		return false;
 	};
-	std::vector<GameObject *> top;
 	for (GameObject *a : list) {
 		if (!all[a]) continue;
 		auto it = enc.find(a);
@@ -2196,8 +2244,32 @@ void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject 
 			return x->affector_seq < y->affector_seq;
 		});
 	}
+	return plan;
+}
+
+// The plan depends only on which affectors are in the scene and how they hang together, never on
+// positions, so it holds until scene_epoch_ moves (see touch_scene).
+void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject *, bool)> &test) {
+	if (!walk_plan_ || walk_plan_epoch_ != scene_epoch_) {
+		walk_plan_ = std::make_shared<const WalkPlan>(make_walk_plan());
+		walk_plan_epoch_ = scene_epoch_;
+	} else if (check_scene_cache()) {
+		WalkPlan fresh = make_walk_plan();
+		if (fresh.top != walk_plan_->top || fresh.subs != walk_plan_->subs || fresh.all != walk_plan_->all) scene_cache_mismatch("walk_affectors");
+	}
+	// Held for the whole walk: a test that changes the scene does not change this walk's plan,
+	// as the plan made at its start before.
+	std::shared_ptr<const WalkPlan> keep = walk_plan_;
+	const WalkPlan &plan = *keep;
+	const auto &enc = plan.enc;
+	const auto &subs = plan.subs;
+	const auto &top = plan.top;
+	auto all_of = [&](GameObject *t) -> uint32_t {
+		auto it = plan.all.find(t);
+		return it == plan.all.end() ? 0 : it->second;
+	};
 	std::function<bool(GameObject *, int)> inner = [&](GameObject *t, int depth) {
-		if (!(all[t] & groups) || depth > 16) return false;
+		if (!(all_of(t) & groups) || depth > 16) return false;
 		bool record = (t->groups & groups) != 0;
 		if (!test(t, record)) return false;
 		if (record) return true;
@@ -2212,7 +2284,7 @@ void World::walk_affectors(uint32_t groups, const std::function<bool(GameObject 
 	if (debug && frame_ % 300 == 1 && shown != frame_) {
 		shown = frame_;
 		for (auto &[e, v] : subs) {
-			fprintf(stderr, "[encompass %u] %s shape %d under %s (own %#x, all %#x, %s):", frame_, e->name.c_str(), int(e->shape), e->parent ? e->parent->name.c_str() : "-", e->groups, all[e], enc.count(e) ? "sub" : "top");
+			fprintf(stderr, "[encompass %u] %s shape %d under %s (own %#x, all %#x, %s):", frame_, e->name.c_str(), int(e->shape), e->parent ? e->parent->name.c_str() : "-", e->groups, all_of(e), enc.count(e) ? "sub" : "top");
 			for (GameObject *x : v) fprintf(stderr, " %s(%#x)", x->name.c_str(), x->groups);
 			fprintf(stderr, "\n");
 		}
@@ -2395,7 +2467,10 @@ void World::intrinsic(vm::Executor &ex, uint32_t index, uint32_t args) {
 		return;
 	}
 	NativeContext ctx{*this, ex, args, b.params};
+	// A native may change the scene (and its own lists may be asked for inside it).
+	touch_scene();
 	(*b.fn)(ctx);
+	touch_scene();
 	// A CVector changed in place may be an actor's LocalPosition() block: the actor moves too.
 	if (b.key.compare(0, 18, "CObject::CVector::") == 0) {
 		uint32_t v = ctx.self_handle();
