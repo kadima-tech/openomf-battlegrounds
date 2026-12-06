@@ -21,13 +21,15 @@ void register_creature_natives(World &w) {
 		GameObject *o = c.self();
 		c.ret_u32(o ? o->creation_time : 0);
 	});
-	// SetCreationTime: aligned down to the creature's update step (the spawner re-reads it).
+	// SetCreationTime: aligned down to the creature's update step (the spawner re-reads it), at
+	// least 1 online (FINDINGS 415, 777): 0 would leave ObjPrepare to stamp each machine's own time.
 	for (const char *k : {"CCreature::SetCreationTime(dword)", "CCreature::SetCreationTime(int)"}) {
 		reg(k, [](const NativeContext &c) {
 			GameObject *o = c.self();
 			if (!o) return;
 			uint32_t t = c.arg<uint32_t>(0), rate = c.world.creature_rate(o);
 			o->creation_time = rate ? t - t % rate : t;
+			if (!o->creation_time && replay_net_format(c.world)) o->creation_time = 1;
 			if (rate && o->temporal_registered) net_align_creature_time(c.world, *o);
 		});
 	}
