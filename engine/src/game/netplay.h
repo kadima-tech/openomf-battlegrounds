@@ -229,6 +229,16 @@ private:
 	uint32_t last_requests_ = 0, last_client_data_ = 0;
 	std::map<uint32_t, GameObject *> remote_ui_;  // a client's copies of server pages, by their server ID
 	std::map<uint32_t, uint32_t> linked_at_;      // a client's linked IDs: when, until a state is heard
+	// A client's pre-load states (kPreload) for managers it has not made yet: delivered by update()
+	// once the manager exists, dropped after a minute.
+	struct PendingPreload {
+		uint32_t id;
+		std::string name;
+		NetState st;
+		uint32_t since;
+	};
+	std::vector<PendingPreload> pending_preloads_;
+	void deliver_pending_preloads(uint32_t now);
 	std::map<std::string, uint32_t> asked_;       // a client's ID requests (0x15): when last
 	std::map<uint32_t, int> sub_slots_;           // a client's roster: each player's slot in the sub-session it plays in
 	uint32_t next_client_id_ = 1;

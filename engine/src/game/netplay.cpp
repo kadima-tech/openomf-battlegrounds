@@ -991,9 +991,20 @@ void NetSession::receive(Peer &p, const net::Packet &packet) {
 			unpack_flags(r.u8() & 0x0f, st);
 			st.bytes = r.take(r.u32());
 			if (!r.ok || role_ != NetRole::Client) break;
-			net_link(w_, id, std::string(b.begin(), b.end()));
-			if (GameObject *owner = net_owner(w_, id)) net_receive_state(w_, owner, st, lag_ms);
-			else w_.log.push_back("net: pre-load manager not set up: " + std::string(b.begin(), b.end()));
+			const std::string name(b.begin(), b.end());
+			net_link(w_, id, name);
+			if (GameObject *owner = net_owner(w_, id)) {
+				net_receive_state(w_, owner, st, lag_ms);
+			} else {
+				// A guest that joined before the host chose a game (a Match Server still on Choose
+				// Session Master) gets the new match's pre-load states before it has made that match's
+				// managers. Dropped, the environment picker never heard the arena chosen: the guest's
+				// match never owned an environment, its scene never started, and it stayed black while
+				// the host played. Kept, each goes to its manager once that is made (update).
+				std::erase_if(pending_preloads_, [&](const PendingPreload &q) { return q.name == name; });
+				pending_preloads_.push_back({id, name, st, now});
+				w_.log.push_back("net: pre-load manager not set up yet: " + name);
+			}
 		}
 		if (role_ == NetRole::Client && session && session->net_status == 101) report(102);
 		break;
@@ -1283,6 +1294,21 @@ void NetSession::send_clock(uint32_t now) {
 	last_clock_ = now;
 }
 
+void NetSession::deliver_pending_preloads(uint32_t now) {
+	std::erase_if(pending_preloads_, [&](const PendingPreload &q) {
+		if (now - q.since > 60000) {
+			w_.log.push_back("net: pre-load manager never set up: " + q.name);
+			return true;
+		}
+		net_link(w_, q.id, q.name);
+		GameObject *owner = net_owner(w_, q.id);
+		if (!owner) return false;
+		net_receive_state(w_, owner, q.st, lag_ms);
+		w_.log.push_back("net: pre-load state delivered late: " + q.name);
+		return true;
+	});
+}
+
 void NetSession::update() {
 	const uint32_t now = w_.global_ms();
 	credit = std::min(1.0f, credit + 0.001f * float(now - last_frame_));
@@ -1291,6 +1317,7 @@ void NetSession::update() {
 		net::Packet packet;
 		while (p.link->receive(packet)) receive(p, packet);
 	}
+	if (!pending_preloads_.empty()) deliver_pending_preloads(now);
 	// AdjustLag (Session 0x4500b6d0, FINDINGS 397) once a second: 10 ms plus half the ping at the
 	// scene's scale; a client sets it on every manager, the server on each client's creature's.
 	if (now - last_lag_ >= 1000) {
