@@ -223,6 +223,7 @@ void World::start_pending_brains() {
 }
 
 void World::enter_scene(GameObject *root) {
+	touch_scene();
 	if (!root) return;
 	if (std::find(scene_roots.begin(), scene_roots.end(), root) == scene_roots.end()) scene_roots.push_back(root);
 	root_session.try_emplace(root, session ? session->obj : nullptr);

@@ -1040,6 +1040,17 @@ public:
 	// sub-affectors' match is tested without a result, and when touched its sub-affectors are
 	// walked, the last first. `test(target, record)` reports whether the source touches target.
 	void walk_affectors(uint32_t groups, const std::function<bool(GameObject *, bool)> &test);
+	// The scene may have changed (an object made, destroyed or reparented, a native called, a tick
+	// phase begun): scene_objects(), affectors() and walk_affectors' plan are made again on their
+	// next use instead of reused. Seven fighters asked for them some 200 times a frame, almost all
+	// with nothing changed in between.
+	void touch_scene() { ++scene_epoch_; }
+	struct WalkPlan {
+		std::unordered_map<GameObject *, GameObject *> enc;               // affector -> its encompasser
+		std::unordered_map<GameObject *, uint32_t> all;                   // its groups and its subs'
+		std::unordered_map<GameObject *, std::vector<GameObject *>> subs;  // encompasser -> its subs, in walk order
+		std::vector<GameObject *> top;                                    // the scene's own list
+	};
 	// DE_CActor::ObjSetParent (Core 0x7008afb0): a branch parented into the scene from outside it
 	// is added there and then (Scene().Add), joining the affector list at its end.
 	void parented(GameObject *o, bool was_in_scene);
@@ -1085,6 +1096,17 @@ private:
 	size_t unfiled_upto_ = 0;
 	// scene_objects()'s visit stamp.
 	uint32_t scene_walk_ = 0;
+	size_t scene_objects_hint_ = 0;  // scene_objects()'s last count, to reserve for the next
+	uint64_t scene_epoch_ = 1;  // touch_scene
+	uint64_t scene_objects_epoch_ = 0, affectors_epoch_ = 0, walk_plan_epoch_ = 0;
+	bool scene_objects_ready_ = false, affectors_ready_ = false;
+	std::vector<GameObject *> scene_objects_cache_, affectors_cache_;
+	std::shared_ptr<const WalkPlan> walk_plan_;
+	std::vector<GameObject *> make_scene_objects();
+	std::vector<GameObject *> make_affectors();
+	WalkPlan make_walk_plan();
+	static bool check_scene_cache();
+	void scene_cache_mismatch(const char *what);
 	std::map<std::pair<const de::ObjectsFile *, uint32_t>, GameObject *> by_source_;
 	std::map<std::string, uint32_t> strings_;
 	std::map<std::string, Native> natives_;

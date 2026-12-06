@@ -69,6 +69,9 @@ struct MeshShape {
 	// neighbours DE_CMeshReference::UpdateMeshData (Core 0x70082fc0) keeps (+0x40, -1 for none).
 	std::vector<Vec> normals;
 	std::vector<std::array<int, 3>> neighbours;
+	// Per face: its vertices' lowest and highest corner, so segment_hit can pass over faces nowhere
+	// near the segment (the result is the same: such a face cannot be crossed).
+	std::vector<std::array<Vec, 2>> bounds;
 	Vec centre{0, 0, 0};
 	float radius = 0;
 	// DataChannel\\Generic children of type "Byte": element name -> one byte per face
@@ -92,6 +95,11 @@ const MeshShape *mesh_shape(const de::ObjectRef &r) {
 			s.tris.push_back({m.vertices[f.v[0]], m.vertices[f.v[1]], m.vertices[f.v[2]]});
 			idx.push_back(f.v);
 			auto &t = s.tris.back();
+			std::array<Vec, 2> b{t[0], t[0]};
+			for (int k = 0; k < 3; ++k) {
+				for (int v = 1; v < 3; ++v) b[0][k] = std::min(b[0][k], t[v][k]), b[1][k] = std::max(b[1][k], t[v][k]);
+			}
+			s.bounds.push_back(b);
 			Vec n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
 			float nl = len(n);
 			// CalculateNormals (Core 0x7012fb10) makes a degenerate face's normal +Z.
@@ -414,7 +422,16 @@ static std::optional<std::pair<float, Contact>> segment_hit(GameObject *target, 
 		// the start is behind or on its plane and the end in front or on it, along the face normal
 		// DE_CStandardMesh gives it, (V0 - V1) x (V2 - V1) (into the solid for arena surfaces);
 		// ReverseResults (DE_CConeAffector::IsTouchingMesh) turns that normal back at the start.
+		// The segment's own box, widened a little: a face whose box misses it cannot be crossed (a
+		// crossing point lies in both), so the test below would turn it down anyway.
+		Vec lb = add(la, ld), slo, shi;
+		for (int k = 0; k < 3; ++k) {
+			const float margin = 1e-3f * (1.0f + std::fabs(la[k]) + std::fabs(lb[k]));
+			slo[k] = std::min(la[k], lb[k]) - margin, shi[k] = std::max(la[k], lb[k]) + margin;
+		}
 		for (size_t i = 0; i < m->tris.size(); ++i) {
+			const auto &fb = m->bounds[i];
+			if (fb[1][0] < slo[0] || fb[0][0] > shi[0] || fb[1][1] < slo[1] || fb[0][1] > shi[1] || fb[1][2] < slo[2] || fb[0][2] > shi[2]) continue;
 			auto &tri = m->tris[i];
 			Vec e1 = sub(tri[1], tri[0]), e2 = sub(tri[2], tri[0]);
 			Vec fn = cross(e2, e1);
