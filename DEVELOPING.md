@@ -132,10 +132,11 @@ The port follows the final official patch, 2.123. `re/scripts/rtpatch_chain.sh` 
   the VM's instructions of the methods whose signature contains the text (`1`: all). `net-tests` (ctest, no game data)
   checks the transport on localhost. `tools/net-lan/host-menu.sh <Data> [--port N] [--out dir] [--lan]` hosts through
   the real menus (a `MOUSE`-driven screenshot run: Host Game, Back out of Choose Session Master, Host Game again, Last
-  Man Standing, Choose Cast, Choose Pilot, Choose Creature), starts a guest once the second session listens (`--join`,
-  or with `--lan` through Join Game's session browser), lets the AI fight, leaves through the in-game menu's Main Menu
-  and hosts a third time; it passes when the port was released each time and hosted again, and the guest got its remote
-  pages and a fighter (`SHOTS` / `CLIENT_SHOTS` take screenshots of either side). Each machine prints `net: hosting on
+  Man Standing, Choose Cast, Choose Pilot, Choose Creature), starts a direct-IP guest during the host's pilot
+  selection, lets the AI fight, leaves through the in-game menu's Main Menu and hosts a third time. It checks port
+  release, rehosting, the guest's remote pages and that both fighters stay in the guest's match. With `--lan`, the guest
+  joins the second session through Join Game's session browser (`SHOTS` / `CLIENT_SHOTS` take screenshots of either
+  side). Each machine prints `net: hosting on
   port N` and `net: stopped hosting, port N released` (and `Couldn't activate listening port ... Attempting connection on
   port N` when it moves to the next port). `--guest-first` (implies `--lan`) opens the guest's Join Game before anyone
   hosts: a headless host on the port appears unprompted, the menu host's first session moves to the next port and is

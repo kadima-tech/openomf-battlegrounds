@@ -920,6 +920,13 @@ void NetSession::receive(Peer &p, const net::Packet &packet) {
 		if (found) {
 			if (std::find(p.id_queue.begin(), p.id_queue.end(), found) == p.id_queue.end()) p.id_queue.push_back(found);
 		} else {
+			// A guest can finish loading a match before the host has made its fighters and arena.
+			// An unknown ID during that window is temporary. Let the guest retry it.
+			if (cfg_.flow) {
+				SessionClient *client = playing(w_, p.client);
+				SessionState *match = client ? session_of(w_, client->obj) : session;
+				if (!match || !match->watchers_active) break;
+			}
 			Writer wr = message(kDelete);
 			wr.str(id);
 			send(p, net::Channel::Unreliable, std::move(wr.d));
