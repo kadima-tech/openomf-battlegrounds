@@ -113,6 +113,9 @@ struct GameObject {
 	std::string name;
 	std::string class_path;
 	GameObject *parent = nullptr;
+	// The parent a script took it away from (SetParent(null)): values it references by object still
+	// belong there (the super fireball's ExplosionActor light reads the fireball's LightColorModulate).
+	GameObject *detached_from = nullptr;
 	std::vector<GameObject *> children;
 	std::vector<GameObject *> components;  // actor component references (meshes, properties, ...)
 	bool is_actor = false;
@@ -819,6 +822,11 @@ public:
 		std::vector<uint32_t> objects;
 	};
 	std::map<const GameObject *, std::map<std::string, ObjectValue>> values;  // Set*Value
+	// The float a value object reference (r: the data's Value\Float under some actor) reads for an
+	// object: the value a script set on its copy, found up the object's parents and on through the
+	// parent a script took it away from (detached_from), at most 64 steps. A destroyed holder's value
+	// objects are gone: 0. No holder: nullopt (the data's value).
+	std::optional<float> held_value(const GameObject *from, const de::ObjectRef &r) const;
 	ObjectValue *object_value(GameObject *o, const std::string &name);       // ... or the data's Value\\* child
 	ObjectValue *value_if_any(GameObject *o, const std::string &name);       // object_value, adding no entry when there is none
 	std::string instance_class(uint32_t instance) const {
@@ -1084,6 +1092,7 @@ private:
 	std::map<std::string, uint64_t> missing_;
 	std::unordered_map<uint32_t, std::string> instance_classes_;
 	std::vector<uint32_t> instances_closed_;
+	std::unordered_map<uint32_t, uint32_t> frame_instances_;  // a method's instance locals: address -> bytes
 	std::set<const GameObject *> activated_;  // objects whose executors were started
 	std::vector<Brain *> pending_starts_;      // attached by a deferred enter_scene, not yet started
 	std::deque<std::unique_ptr<Brain>> brains_;

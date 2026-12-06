@@ -187,10 +187,18 @@ add_test(NAME net-tests COMMAND net-tests)
 add_executable(game-unit-tests tests/game_unit_tests.cpp)
 target_include_directories(game-unit-tests PRIVATE src)
 add_test(NAME game-unit-tests COMMAND game-unit-tests)
+# World behaviour on objects the test makes (an empty data folder).
+add_executable(game-world-tests tests/game_world_tests.cpp)
+target_link_libraries(game-world-tests PRIVATE game)
+add_test(NAME game-world-tests COMMAND game-world-tests)
 # The player's mod list (src/de/mods.h) as the launchers write it, no game data needed.
 add_executable(mods-tests tests/mods_tests.cpp)
 target_link_libraries(mods-tests PRIVATE de)
 add_test(NAME mods-tests COMMAND mods-tests)
+# The computer fighters' item rule (game/needs.h), on fighters the test makes.
+add_executable(game-needs-tests tests/game_needs_tests.cpp)
+target_link_libraries(game-needs-tests PRIVATE game)
+add_test(NAME game-needs-tests COMMAND game-needs-tests)
 # The port follows the last official patch, 2.123 (PATCHES.md); the disc's 2.090 data still loads.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../source/patched/v2123/Data")
 	set(OPENBG_DEFAULT_DATA "${CMAKE_CURRENT_SOURCE_DIR}/../source/patched/v2123/Data")

@@ -205,8 +205,14 @@ ScriptPatchResult apply_script_patch(de::PCode &p, const std::vector<ScriptPatch
 			if (p.elements[i].type == de::PCodeElement::kMethod && p.qualified_name(i) == s.name) found = int(i);
 		}
 		if (found >= 0) {
+			// A state given as a method (or the reverse) would change how it runs: an event that
+			// enters BRaven's RunQuote state waits and restarts it per hit; as an instant method
+			// every hit speaks at once.
+			const bool was_state = p.elements[size_t(found)].method_id == 0;
+			if (was_state != (s.kind == "state"))
+				throw deo::Error(p.name + ": " + s.name + " is a " + (was_state ? "state" : "method") + "; give it as \"// ---- " +
+				                 (was_state ? "state " : "method ") + s.name + "\"");
 			p.elements[size_t(found)].source = s.source;
-			p.elements[size_t(found)].method_id = s.kind == "state" ? 0 : 1;
 			++r.replaced;
 			continue;
 		}
@@ -519,6 +525,46 @@ std::vector<std::pair<uint32_t, ScriptCompiler::Result>> ScriptCompiler::compile
 	std::vector<std::pair<uint32_t, Result>> out;
 	for (uint32_t c : addon_script_classes(p)) out.emplace_back(c, compile(p, c));
 	return out;
+}
+
+}  // namespace ed
+
+namespace ed {
+
+std::vector<std::string> patch_addon_behaviors(Project &p, const std::string &patch_text) {
+	auto sections = parse_script_patch(patch_text);
+	std::vector<std::string> names;
+	for (auto &s : sections) {
+		if (std::find(names.begin(), names.end(), s.behavior) == names.end()) names.push_back(s.behavior);
+	}
+	if (names.empty()) throw deo::Error("the patch names no behavior");
+	auto &objs = p.file().objects;
+	// All checked first, so a later missing or unmatched behavior leaves the earlier ones untouched.
+	struct Patched {
+		uint32_t object;
+		de::PCode code;
+		ScriptPatchResult result;
+	};
+	std::vector<Patched> todo;
+	for (auto &name : names) {
+		int beh = -1;
+		for (size_t i = 0; i < objs.size() && beh < 0; ++i) {
+			if (objs[i].info.class_text() == "Behavior" && objs[i].info.name_text() == name) beh = int(i);
+		}
+		if (beh < 0) throw deo::Error("no add-on behavior " + name);
+		de::PCode code = read_pcode(objs[size_t(beh)]);
+		code.name = name;  // a renamed copy (--copy-rename) still carries its source's name
+		ScriptPatchResult r = apply_script_patch(code, sections);
+		if (r.replaced + r.added + r.members == 0) throw deo::Error("nothing in it matched " + name);
+		todo.push_back({uint32_t(beh), std::move(code), r});
+	}
+	std::vector<std::string> log;
+	for (auto &t : todo) {
+		write_behavior(p, t.object, t.code, behavior_global_targets(p, t.object));
+		log.push_back(t.code.name + ": " + std::to_string(t.result.replaced) + " method(s) replaced, " + std::to_string(t.result.added) + " added" +
+		              (t.result.members ? ", members extended" : ""));
+	}
+	return log;
 }
 
 }  // namespace ed

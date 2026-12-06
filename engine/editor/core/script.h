@@ -55,6 +55,10 @@ ScriptPatchResult apply_script_patch(de::PCode &p, const std::vector<ScriptPatch
 
 // What a Behavior's globals reference, in order.
 std::vector<Guid> behavior_global_targets(const Project &p, uint32_t behavior);
+// --script-patch: the patch applied to the add-on's own behaviors it names. Every named behavior must
+// exist and every one must take something from the patch, or nothing is written (deo::Error).
+// Returns one line per behavior ("BName: 1 method(s) replaced, 0 added").
+std::vector<std::string> patch_addon_behaviors(Project &p, const std::string &patch_text);
 
 struct CompileMessage {
 	std::string behavior, element;  // element: the qualified method name, "Members" or empty
