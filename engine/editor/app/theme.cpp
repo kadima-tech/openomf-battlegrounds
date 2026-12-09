@@ -44,6 +44,9 @@ void load_fonts() {
 void apply_style(float scale) {
 	ImGuiStyle &s = ImGui::GetStyle();
 	s = ImGuiStyle();
+	// 1.93.1 strokes arrows. Keep the filled arrows this editor already uses.
+	s.SymbolArrowSizeFactor = ImVec2(0.60f, 0.70f);
+	s.SymbolArrowThicknessFactor = 0.0f;
 	s.WindowPadding = ImVec2(10, 10);
 	s.FramePadding = ImVec2(10, 7);
 	s.CellPadding = ImVec2(8, 6);

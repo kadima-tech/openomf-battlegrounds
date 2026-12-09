@@ -75,7 +75,7 @@ endif()
 unset(BUILD_TESTING)
 unset(CMAKE_C_STANDARD)
 
-set(OPENINDEO_GIT_TAG "cd14ed5bbf76fabdc16896b9fc921a2b2fb61f96" CACHE STRING "" FORCE)
+set(OPENINDEO_GIT_TAG "886c13a7ebb9662d75f09b4c7cd4319ea9b0242e" CACHE STRING "" FORCE)
 set(OPENINDEO_DIR "${CMAKE_CURRENT_BINARY_DIR}/no-local-openindeo" CACHE PATH "" FORCE)
 # Never bake disc-derived DirectX data into a redistributable app.
 set(OPENBG_GAME_ISO "${CMAKE_CURRENT_BINARY_DIR}/no-bundled-game-data.iso" CACHE FILEPATH "" FORCE)

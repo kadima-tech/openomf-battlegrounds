@@ -2,6 +2,15 @@
 
 ## Maintenance Log
 
+- **2026-12-09:** weekly dependency bump. Cutoff 2026-12-02T08:59:00Z.
+  - uv 0.13.10 → 0.13.12 (2026-12-01T22:25:48Z). Its managed CPython is still the `20261201` rebuild, so the bundle scripts keep unpacking the interpreter archive themselves.
+  - python-build-standalone `20261201` → `20261208` (CPython 3.15.2 → 3.15.3). The release is newer than the cutoff. It is the rebuild that carries libffi 3.8.3 (GHSA-26w4-x7cp-hqrf and the other GHSAs named in the libffi 3.8.3 notes) and xz 5.8.5 (GHSA-vhhh-g38j-pr8q). OpenSSL stays 3.5.10. The Linux interpreter needs GLIBC_2.17; the macOS interpreter's minimum is 11.0. Player builds stay on Ubuntu 22.04 and macOS 13.0.
+  - Dear ImGui `v1.93.0-docking` → `v1.93.1-docking` (2026-11-26). Removed names were already unused. Arrow metrics stay at the previous filled shape. The editor sets its own colors.
+  - Lucide lucide-static 1.80.0 → 1.86.0 (2026-12-02T06:06:22Z). Icons in use keep their codepoints.
+  - openindeo `cd14ed5b` → `886c13a7` (merged 2026-12-02T08:53:34Z). The library sources are unchanged; the commit adds a security policy and points that repo's CI at `xcode-27`.
+  - GothicKit dmusic recorded pin `feccc9fa84bd` → `f25ee22d3232` (2026-11-27). That merge commit's tree matches `feccc9fa84bd`, so the vendored sources are unchanged. Local synth changes stay.
+  - Go 1.27.4 → 1.27.5 (`server/go.mod` and `golang:1.27.5-alpine`). Released 2026-12-08, after the cutoff. It is the official fix for CVE-2026-97044, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97050 (net/http, mime and encoding/json). The lobby uses net/http.
+  - Held: SDL 3.4.22 (the client is SDL2; SDL2 stays release-2.32.10), Ubuntu 22.04 download runners (glibc 2.35), uv 0.13.13 (2026-12-04), Lucide 1.87.0 and later, CI Python 3.15.2 (the actions/python-versions 3.15.3 manifest is 2026-12-09), and unreleased commits of Monocypher, ENet and cgltf.
 - **2026-12-02:** weekly dependency bump.
   - uv 0.13.9 → 0.13.10 (GHSA-vjvj-3m3f-fgmm). bsdiff4 1.4.3 → 1.4.4. Applying an existing BSDIFF40 patch is unchanged; 1.4.4 only makes a long `diff()` interruptible.
   - python-build-standalone `20261124` → `20261201` (still CPython 3.15.2). The release is newer than the 7-day cutoff. It is the rebuild that carries OpenSSL 3.5.10 (security release: CVE-2026-35190 and the other CVEs named in the OpenSSL 3.5.10 notes) and libffi 3.8.2 (GHSA-v9rw-6cxm-q6rf and the other GHSAs named in the libffi 3.8.2 notes). uv 0.13.10 still fetches `20261124`, so the bundle scripts unpack `20261201` directly. The same rebuild also updates pkgconf 3.0.3 → 3.0.11.
