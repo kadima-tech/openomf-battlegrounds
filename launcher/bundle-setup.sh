@@ -13,40 +13,39 @@ check_sha256() {  # file expected
     else echo "$2  $1" | shasum -a 256 -c - >/dev/null; fi
 }
 
-# uv 0.13.10 installs the hash-locked decoder. It does not select the interpreter:
-# its managed CPython 3.15.2 is python-build-standalone 20261124. The archive
-# below is 20261201 (still CPython 3.15.2). That rebuild is newer than the
-# 7-day cutoff; it carries OpenSSL 3.5.10 (security release: CVE-2026-35190 and
-# the other CVEs named in the OpenSSL 3.5.10 notes) and libffi 3.8.2
-# (GHSA-v9rw-6cxm-q6rf and the other GHSAs named in the libffi 3.8.2 notes).
-uv="$build/tools/uv-0.13.10-$os-$arch"
+# uv 0.13.12 installs the hash-locked decoder. It does not select the interpreter:
+# its managed CPython 3.15.2 is python-build-standalone 20261201. The archive
+# below is 20261208 (CPython 3.15.3). That rebuild is newer than the cutoff; it
+# carries libffi 3.8.3 (GHSA-26w4-x7cp-hqrf and the other GHSAs named in the
+# libffi 3.8.3 notes) and xz 5.8.5 (GHSA-vhhh-g38j-pr8q).
+uv="$build/tools/uv-0.13.12-$os-$arch"
 if [ ! -x "$uv" ]; then
     case "$os/$arch" in
-        Darwin/arm64) triple=aarch64-apple-darwin; checksum=e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d ;;
-        Darwin/x86_64) triple=x86_64-apple-darwin; checksum=153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4 ;;
-        Linux/x86_64) triple=x86_64-unknown-linux-gnu; checksum=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c ;;
-        Linux/aarch64) triple=aarch64-unknown-linux-gnu; checksum=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2 ;;
+        Darwin/arm64) triple=aarch64-apple-darwin; checksum=d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c ;;
+        Darwin/x86_64) triple=x86_64-apple-darwin; checksum=ed4e96c5b2c69dc1d3f0866ad5e3b659eeb6bd3e0f2dcf60b7c7d8fa39e77e72 ;;
+        Linux/x86_64) triple=x86_64-unknown-linux-gnu; checksum=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee ;;
+        Linux/aarch64) triple=aarch64-unknown-linux-gnu; checksum=33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc ;;
         *) echo "Unsupported platform: $os $arch" >&2; exit 1 ;;
     esac
     archive="$build/tools/uv-$os-$arch.tar.gz"
-    curl --proto '=https' --tlsv1.2 -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-$triple.tar.gz" -o "$archive"
+    curl --proto '=https' --tlsv1.2 -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-$triple.tar.gz" -o "$archive"
     check_sha256 "$archive" "$checksum"
     tar -xzf "$archive" -C "$build/tools" "uv-$triple/uv"
     cp "$build/tools/uv-$triple/uv" "$uv"
 fi
 
 case "$os/$arch" in
-    Darwin/arm64) py_triple=aarch64-apple-darwin; py_checksum=ac90c9e182067ede2a0d1d7009002a10863d3c3ae2ed1a6bf89335c5b055455c ;;
-    Darwin/x86_64) py_triple=x86_64-apple-darwin; py_checksum=509706470d5e0a253d2e1b0c3fecca2d784c2179d39bca328a4b24795ad6de66 ;;
-    Linux/x86_64) py_triple=x86_64-unknown-linux-gnu; py_checksum=45b4e4173efa8ffffa57af181517e4d62fed031c26e6dcff7962b356a0e34e21 ;;
-    Linux/aarch64) py_triple=aarch64-unknown-linux-gnu; py_checksum=ed8f7de4fd83959d83d58b520ef1eba66362215f391b57dc0f06e531053af66d ;;
+    Darwin/arm64) py_triple=aarch64-apple-darwin; py_checksum=3ea2087f4c0a453f4978acebe3376e210fff5d43bda11d33e9d5fa32e24da7a0 ;;
+    Darwin/x86_64) py_triple=x86_64-apple-darwin; py_checksum=1aa9aff2eb71a11020169d61c14718560aad65560f4f2f0c723d5364c089bef9 ;;
+    Linux/x86_64) py_triple=x86_64-unknown-linux-gnu; py_checksum=c2c2993b2596ecab4aeee241a61d3aa52b0420782604b3dfac499c0aa8942323 ;;
+    Linux/aarch64) py_triple=aarch64-unknown-linux-gnu; py_checksum=55653115ec673794ad91536ff7f2b1dbf12dc9094fb9fe980b9528b8d434a96c ;;
     *) echo "Unsupported platform: $os $arch" >&2; exit 1 ;;
 esac
-py_name="cpython-3.15.2+20261201-${py_triple}-install_only_stripped.tar.gz"
+py_name="cpython-3.15.3+20261208-${py_triple}-install_only_stripped.tar.gz"
 py_archive="$build/tools/$py_name"
 if [ ! -f "$py_archive" ] || ! check_sha256 "$py_archive" "$py_checksum"; then
     curl --proto '=https' --tlsv1.2 -fL --retry 2 \
-        "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.15.2%2B20261201-${py_triple}-install_only_stripped.tar.gz" \
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-${py_triple}-install_only_stripped.tar.gz" \
         -o "$py_archive.part"
     check_sha256 "$py_archive.part" "$py_checksum" || { echo "Checksum mismatch for $py_name" >&2; rm -f "$py_archive.part"; exit 1; }
     mv "$py_archive.part" "$py_archive"
