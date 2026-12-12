@@ -15,6 +15,7 @@
 
 #include "de/contents.h"
 #include "de/platform.h"
+#include "game/net_smooth.h"
 #include "game/netplay.h"
 #include "game/runtime.h"
 #include "game/session.h"
@@ -2052,6 +2053,9 @@ void net_fixups(World &w) {
 	for (auto &[h, sm] : R.managers) {
 		if (sm.net && sm.need_fixup && w.clock_key(sm.owner) == clock) owners.push_back(h);
 	}
+	if (owners.empty()) return;
+	// Where the fighters were drawn: a jump the rollbacks make is eased in (render only).
+	net_smooth_begin(w);
 	for (uint32_t h : owners) {
 		auto it = R.managers.find(h);
 		if (it == R.managers.end() || w.object(h) != it->second.owner) continue;
@@ -2062,6 +2066,7 @@ void net_fixups(World &w) {
 		const LocalState &st = sm.history.back();
 		restore(w, sm, {st.time, st.bytes});
 	}
+	net_smooth_end(w);
 }
 
 }  // namespace
@@ -2442,11 +2447,15 @@ void replay_temporal_update(World &w, const GameObject *session) {
 		list.push_back(h);
 		return true;
 	});
+	if (list.empty()) return;
+	// A restored creature catching up to the scene's time moves too (render-only smoothing).
+	net_smooth_begin(w);
 	w.temporal_updating = true;
 	for (uint32_t h : list) {
 		if (GameObject *o = w.object(h)) set_time(w, *o, uint32_t(w.scene_ms()));
 	}
 	w.temporal_updating = false;
+	net_smooth_end(w);
 }
 
 // DE_CCreature::AppendCreatureID (Creature 0x15019c10): the other creature's ID joins the suffix.

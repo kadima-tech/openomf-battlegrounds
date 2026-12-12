@@ -162,6 +162,7 @@ add_library(game STATIC
 	src/game/descriptions.cpp
 	src/game/netplay.cpp
 	src/game/netgame.cpp
+	src/game/net_smooth.cpp
 )
 target_link_libraries(game PUBLIC vm de net)
 # The engine version the network handshake compares (the launcher's release version when it builds).
