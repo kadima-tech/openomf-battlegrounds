@@ -1035,6 +1035,29 @@ int main(int argc, char **argv) {
 			{ PERF_ZONE("frame.world_tick"); world.tick(netgame.frame_ms(frame_ms)); }
 			netgame.update();
 			net_trace(fr);
+			// Every 10 s of a network game, the link and the sync since the last line, for a player to
+			// report lag with (the end-of-run summary only comes from test runs): the peers' ping, the
+			// lag the states are timed with, and how often states came in, were thrown away, corrected
+			// the local fighter or rolled the scene back.
+			if (game::NetSession *n = netgame.session()) {
+				static auto last = std::chrono::steady_clock::now();
+				static game::NetCounters prev{};
+				static uint64_t prev_bytes = 0;
+				const auto now = std::chrono::steady_clock::now();
+				const double secs = std::chrono::duration<double>(now - last).count();
+				if (secs >= 10) {
+					const auto &c = game::net_counters(world);
+					std::string peers;
+					for (auto &p : n->peers()) peers += " " + std::to_string(int(p.ping)) + " ms";
+					printf("net stats: ping%s, lag %.0f ms, per s: %.0f states in (%.0f rejected, %.0f held), %.1f corrections, %.1f rollbacks (%.0f ticks), %.0f B out; clock jumps %llu\n",
+					       peers.empty() ? " -" : peers.c_str(), n->lag_ms, double(c.received - prev.received) / secs, double(c.rejected - prev.rejected) / secs,
+					       double(c.held - prev.held) / secs, double(c.corrections_in - prev.corrections_in) / secs, double(c.rollbacks - prev.rollbacks) / secs,
+					       double(c.rollback_ticks - prev.rollback_ticks) / secs, double(n->bytes_sent() - prev_bytes) / secs, (unsigned long long)n->clock_jumps);
+					prev = c;
+					prev_bytes = n->bytes_sent();
+					last = now;
+				}
+			}
 			if (join_retry && !join.empty() && !joined_once && netgame.state() == game::NetGame::State::Closed && fr % 50 == 0) {
 				std::string error;
 				netgame.close();
