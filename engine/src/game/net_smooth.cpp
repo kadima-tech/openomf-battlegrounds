@@ -26,7 +26,6 @@ struct Fighter {
 	std::array<float, 3> offset{0, 0, 0};
 	std::array<float, 3> before{0, 0, 0};
 	bool had_before = false;
-	std::array<float, 3> drawn{0, 0, 0};  // the exact place a NetSmoothDraw replaced
 };
 
 struct Smooth {
@@ -35,15 +34,20 @@ struct Smooth {
 	bool drawing = false;
 };
 
+// Keyed by the World's address. A destroyed World's entry stays until a later World at the same
+// address runs net_smooth_frame, which drops entries whose objects are gone: harmless, as nothing
+// reads an entry without checking its object against World::object.
 std::unordered_map<const World *, Smooth> g_smooth;
+
+int g_forced = -1;  // net_smooth_force_enabled; -1 reads OPENBG_NET_SMOOTH
 
 // OPENBG_NET_SMOOTH=0 draws corrections at once (comparing).
 bool enabled() {
-	static const bool on = [] {
+	static const bool env = [] {
 		const char *e = getenv("OPENBG_NET_SMOOTH");
 		return !e || strcmp(e, "0") != 0;
 	}();
-	return on;
+	return g_forced >= 0 ? g_forced != 0 : env;
 }
 
 bool live(World &w, const Fighter &f, uint32_t h) { return w.object(h) == f.obj; }
@@ -69,6 +73,8 @@ void each_fighter(World &w, const std::function<void(GameObject *)> &f) {
 void net_smooth_begin(World &w) {
 	if (!enabled() || net_role(w) == NetRole::None) return;
 	Smooth &s = g_smooth[&w];
+	// Nothing ticks while a frame is drawn; were it to, the places now carry the offsets: skip.
+	if (s.drawing) return;
 	if (s.depth++ > 0) return;
 	for (auto &[h, f] : s.fighters) f.had_before = false;
 	each_fighter(w, [&](GameObject *o) {
@@ -83,7 +89,7 @@ void net_smooth_end(World &w) {
 	auto it = g_smooth.find(&w);
 	if (it == g_smooth.end() || it->second.depth == 0) return;
 	Smooth &s = it->second;
-	if (--s.depth > 0) return;
+	if (s.drawing || --s.depth > 0) return;
 	for (auto &[h, f] : s.fighters) {
 		if (!f.had_before) continue;
 		f.had_before = false;
@@ -127,24 +133,32 @@ std::array<float, 3> net_smooth_offset(World &w, const GameObject *o) {
 	return f->second.offset;
 }
 
+void net_smooth_force_enabled(int on) { g_forced = on; }
+
+size_t net_smooth_tracked(World &w) {
+	auto it = g_smooth.find(&w);
+	return it == g_smooth.end() ? 0 : it->second.fighters.size();
+}
+
 NetSmoothDraw::NetSmoothDraw(World &w) : w_(w) {
 	auto it = g_smooth.find(&w);
 	if (it == g_smooth.end() || it->second.drawing) return;
 	it->second.drawing = true;
+	owner_ = true;
 	for (auto &[h, f] : it->second.fighters) {
-		if (!live(w, f, h)) continue;
-		f.drawn = f.obj->local.t;
+		if (!live(w, f, h) || f.offset == std::array<float, 3>{0, 0, 0}) continue;
+		saved_.push_back({h, f.obj, f.obj->local.t});
 		for (int k = 0; k < 3; ++k) f.obj->local.t[k] += f.offset[k];
 	}
 }
 
 NetSmoothDraw::~NetSmoothDraw() {
-	auto it = g_smooth.find(&w_);
-	if (it == g_smooth.end() || !it->second.drawing) return;
-	it->second.drawing = false;
-	for (auto &[h, f] : it->second.fighters) {
-		if (live(w_, f, h)) f.obj->local.t = f.drawn;
+	// Only the places this guard changed, each back exactly as it was.
+	for (const Saved &sv : saved_) {
+		if (w_.object(sv.handle) == sv.obj) sv.obj->local.t = sv.place;
 	}
+	if (!owner_) return;
+	if (auto it = g_smooth.find(&w_); it != g_smooth.end()) it->second.drawing = false;
 }
 
 }  // namespace game

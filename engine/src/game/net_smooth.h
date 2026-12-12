@@ -9,6 +9,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace game {
 
@@ -28,7 +31,7 @@ void net_smooth_frame(World &w, float ms);
 std::array<float, 3> net_smooth_offset(World &w, const GameObject *o);
 
 // While one lives, each smoothed fighter's local place carries its offset; the exact places come
-// back when it goes. Only for drawing: nothing may tick in between.
+// back when it goes. Only for drawing: net_smooth_begin is skipped while one lives.
 class NetSmoothDraw {
 public:
 	explicit NetSmoothDraw(World &w);
@@ -37,7 +40,19 @@ public:
 	NetSmoothDraw &operator=(const NetSmoothDraw &) = delete;
 
 private:
+	struct Saved {
+		uint32_t handle;
+		GameObject *obj;
+		std::array<float, 3> place;
+	};
 	World &w_;
+	bool owner_ = false;        // this guard set `drawing` (an inner one changes nothing)
+	std::vector<Saved> saved_;  // the fighters it moved and their exact places
 };
+
+// Tests: 1 or 0 overrides OPENBG_NET_SMOOTH, -1 reads it again.
+void net_smooth_force_enabled(int on);
+// Tests: how many fighters the World's smoothing tracks.
+size_t net_smooth_tracked(World &w);
 
 }  // namespace game
