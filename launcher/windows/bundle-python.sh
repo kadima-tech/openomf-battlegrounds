@@ -20,34 +20,34 @@ fetch() {  # url file sha256
     fi
 }
 
-# uv 0.13.12 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
+# uv 0.13.13 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
 # whatever the host is (--python-platform). It does not fetch this interpreter: its managed
 # CPython 3.15.2 is python-build-standalone 20261201.
 case "$(uname -s)-$(uname -m)" in
-    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=12c4aa5774d2924cbc8b9b7a6b351951f9dfc5d7f11995742ed558434114bd1d; kind=zip ;;
-    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee; kind=tar.gz ;;
-    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc; kind=tar.gz ;;
-    Darwin-arm64) triple=aarch64-apple-darwin; checksum=d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c; kind=tar.gz ;;
-    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=ed4e96c5b2c69dc1d3f0866ad5e3b659eeb6bd3e0f2dcf60b7c7d8fa39e77e72; kind=tar.gz ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a; kind=zip ;;
+    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9; kind=tar.gz ;;
+    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e; kind=tar.gz ;;
+    Darwin-arm64) triple=aarch64-apple-darwin; checksum=9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5; kind=tar.gz ;;
+    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5; kind=tar.gz ;;
     *) echo "Unsupported build host: $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
-uv="$tools/uv-0.13.12-$triple/uv"
+uv="$tools/uv-0.13.13-$triple/uv"
 if [ ! -x "$uv" ] && [ ! -x "$uv.exe" ]; then
     archive="$tools/uv-$triple.$kind"
-    fetch "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-$triple.$kind" "$archive" "$checksum"
-    mkdir -p "$tools/uv-0.13.12-$triple"
+    fetch "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$triple.$kind" "$archive" "$checksum"
+    mkdir -p "$tools/uv-0.13.13-$triple"
     if [ "$kind" = zip ]; then
         "${PYTHON:-python3}" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$archive" "$tools/uv-0.13.12-$triple"
+            "$archive" "$tools/uv-0.13.13-$triple"
     else
-        tar -xzf "$archive" -C "$tools/uv-0.13.12-$triple" --strip-components 1 "uv-$triple/uv"
+        tar -xzf "$archive" -C "$tools/uv-0.13.13-$triple" --strip-components 1 "uv-$triple/uv"
     fi
 fi
 [ -x "$uv.exe" ] && uv="$uv.exe"
 
 # CPython 3.15.3 for Windows x64, python-build-standalone 20261208: the same release
-# ../bundle-setup.sh unpacks for macOS and Linux. uv 0.13.12 still fetches 20261201,
-# so this security rebuild (libffi 3.8.3, xz 5.8.5) is unpacked directly.
+# ../bundle-setup.sh unpacks for macOS and Linux. uv 0.13.13 still fetches 20261201,
+# so this rebuild (CPython 3.15.3, libffi 3.8.3, xz 5.8.5) is unpacked directly.
 python_archive="$tools/cpython-3.15.3+20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
 fetch "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz" \
     "$python_archive" 5f86919ccc4cfaf3483af0232d074fe2504682f46e08f28a27f34c98523eef2d
