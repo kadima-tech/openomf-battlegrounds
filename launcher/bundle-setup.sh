@@ -13,22 +13,20 @@ check_sha256() {  # file expected
     else echo "$2  $1" | shasum -a 256 -c - >/dev/null; fi
 }
 
-# uv 0.13.12 installs the hash-locked decoder. It does not select the interpreter:
+# uv 0.13.13 installs the hash-locked decoder. It does not select the interpreter:
 # its managed CPython 3.15.2 is python-build-standalone 20261201. The archive
-# below is 20261208 (CPython 3.15.3). That rebuild is newer than the cutoff; it
-# carries libffi 3.8.3 (GHSA-26w4-x7cp-hqrf and the other GHSAs named in the
-# libffi 3.8.3 notes) and xz 5.8.5 (GHSA-vhhh-g38j-pr8q).
-uv="$build/tools/uv-0.13.12-$os-$arch"
+# below is 20261208 (CPython 3.15.3), which carries libffi 3.8.3 and xz 5.8.5.
+uv="$build/tools/uv-0.13.13-$os-$arch"
 if [ ! -x "$uv" ]; then
     case "$os/$arch" in
-        Darwin/arm64) triple=aarch64-apple-darwin; checksum=d905e1a64548255c3ed1235fc933e5f7d0d5b7351d2b458c715d47577fe1412c ;;
-        Darwin/x86_64) triple=x86_64-apple-darwin; checksum=ed4e96c5b2c69dc1d3f0866ad5e3b659eeb6bd3e0f2dcf60b7c7d8fa39e77e72 ;;
-        Linux/x86_64) triple=x86_64-unknown-linux-gnu; checksum=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee ;;
-        Linux/aarch64) triple=aarch64-unknown-linux-gnu; checksum=33566e9a9736a658745e843cae59e9d749c46b370ec1a96394a1bbae4cfc64bc ;;
+        Darwin/arm64) triple=aarch64-apple-darwin; checksum=9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5 ;;
+        Darwin/x86_64) triple=x86_64-apple-darwin; checksum=3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5 ;;
+        Linux/x86_64) triple=x86_64-unknown-linux-gnu; checksum=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 ;;
+        Linux/aarch64) triple=aarch64-unknown-linux-gnu; checksum=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e ;;
         *) echo "Unsupported platform: $os $arch" >&2; exit 1 ;;
     esac
     archive="$build/tools/uv-$os-$arch.tar.gz"
-    curl --proto '=https' --tlsv1.2 -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.12/uv-$triple.tar.gz" -o "$archive"
+    curl --proto '=https' --tlsv1.2 -fL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$triple.tar.gz" -o "$archive"
     check_sha256 "$archive" "$checksum"
     tar -xzf "$archive" -C "$build/tools" "uv-$triple/uv"
     cp "$build/tools/uv-$triple/uv" "$uv"

@@ -51,7 +51,7 @@ The editor is a development tool built from source and not part of the app downl
 | stb_image | [nothings/stb](https://github.com/nothings/stb), commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`, fetched by CMake (JPEG textures) | MIT or public domain (Unlicense), at the user's choice |
 | Inter | [rsms/inter](https://github.com/rsms/inter), 4.1 (Regular, SemiBold); `engine/third_party/fonts/Inter-LICENSE.txt` | SIL Open Font License 1.1 |
 | JetBrains Mono | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono), 2.304 (Regular); `engine/third_party/fonts/JetBrainsMono-LICENSE.txt` | SIL Open Font License 1.1 |
-| Lucide icons | [lucide-icons/lucide](https://github.com/lucide-icons/lucide), lucide-static 1.86.0 (`lucide.ttf`); `engine/third_party/fonts/lucide-LICENSE.txt` | ISC (portions MIT, from Feather) |
+| Lucide icons | [lucide-icons/lucide](https://github.com/lucide-icons/lucide), lucide-static 1.89.0 (`lucide.ttf`); `engine/third_party/fonts/lucide-LICENSE.txt` | ISC (portions MIT, from Feather) |
 
 ## The lobby server (openbg-lobby)
 

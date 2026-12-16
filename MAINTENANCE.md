@@ -2,6 +2,11 @@
 
 ## Maintenance Log
 
+- **2026-12-16:** weekly dependency bump. Cutoff 2026-12-09T08:52:00Z.
+  - uv 0.13.12 → 0.13.13 (2026-12-04T15:28:05Z). Its managed CPython is still 3.15.2 / python-build-standalone `20261201`, so the bundle scripts keep unpacking `20261208` (CPython 3.15.3) themselves.
+  - CI Python 3.15.2 → 3.15.3. The actions/python-versions manifest commit is `b401df7cfb` (2026-12-09T04:34:53Z); the 3.15.3 release was published 2026-12-09T00:44:26Z. The bundled interpreter was already 3.15.3.
+  - Lucide lucide-static 1.86.0 → 1.89.0 (GitHub release 2026-12-08T06:04:57Z, npm 2026-12-08T06:13:24Z). Icons in use keep their codepoints. `navigation` was redrawn; `gamepad-2`, `eye-off` and `package-open` only change path rounding.
+  - Held: SDL 3.4.22 (2026-12-01; the client, launcher and editor are SDL2, including Dear ImGui's `imgui_impl_sdl2`, so the move is larger than this pass. SDL2 stays release-2.32.10). Ubuntu 22.04 download runners (glibc 2.35). uv 0.13.14 and later (2026-12-10). python-build-standalone `20261210` and later (2026-12-10; pip 26.3.1 is a bugfix, not a security advisory). Lucide 1.90.0 and later (2026-12-11). GothicKit dmusic `4e3c9968451b` (2026-12-12). stb commits after `6b5799bae8a1` (2026-12-11). Unreleased commits of Monocypher, ENet and cgltf.
 - **2026-12-09:** weekly dependency bump. Cutoff 2026-12-02T08:59:00Z.
   - uv 0.13.10 → 0.13.12 (2026-12-01T22:25:48Z). Its managed CPython is still the `20261201` rebuild, so the bundle scripts keep unpacking the interpreter archive themselves.
   - python-build-standalone `20261201` → `20261208` (CPython 3.15.2 → 3.15.3). The release is newer than the cutoff. It is the rebuild that carries libffi 3.8.3 (GHSA-26w4-x7cp-hqrf and the other GHSAs named in the libffi 3.8.3 notes) and xz 5.8.5 (GHSA-vhhh-g38j-pr8q). OpenSSL stays 3.5.10. The Linux interpreter needs GLIBC_2.17; the macOS interpreter's minimum is 11.0. Player builds stay on Ubuntu 22.04 and macOS 13.0.
