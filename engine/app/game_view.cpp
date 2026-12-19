@@ -12,6 +12,7 @@
 
 #include "de/contents.h"
 #include "de/lighting.h"
+#include "game/net_smooth.h"
 #include "game/session.h"
 #include "game/perf.h"
 #include "gl_util.h"
@@ -398,6 +399,9 @@ void GameView::draw(int dw, int dh, int fr, bool fixed_step) {
 		}
 	}
 	fighters.erase(std::remove_if(fighters.begin(), fighters.end(), [this](Fighter *f) { return !world.object(f->actor->handle); }), fighters.end());
+	// Online, each fighter is drawn where the correction smoothing eases it (its bones, attachments
+	// and a camera riding on it follow); its own place comes back when the frame is drawn.
+	game::NetSmoothDraw smoothed(world);
 	if (player && std::find(fighters.begin(), fighters.end(), player) == fighters.end()) player = nullptr;
 	{ PERF_ZONE("draw.load_renderers"); load_renderers(); }
 	glViewport(0, 0, dw, dh);
