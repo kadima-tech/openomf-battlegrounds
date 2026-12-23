@@ -153,7 +153,7 @@ and package notices remain inside `python/` and `python-packages/`. See
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for the component list and the
 separate status of original game/update data. Python and its decoder are
 private to the app; no Homebrew packages, system Python or player-side downloads
-are used. uv 0.13.13 is a pinned build-time tool and is not shipped in the app.
+are used. uv 0.13.16 is a pinned build-time tool and is not shipped in the app.
 The build machine needs network access to fetch pinned dependencies. A complete
 game installation and disc-derived DirectX tables are not included.
 
@@ -407,7 +407,7 @@ launcher/windows/build-windows.sh
 
 The script works natively in MSYS2 and as a cross build from Linux or macOS with
 MinGW-w64 (`windows/mingw-w64-x86_64.cmake`). It fetches pinned SDL2, zlib,
-unshield and openindeo sources, uv 0.13.13 for the build host and the
+unshield and openindeo sources, uv 0.13.16 for the build host and the
 python-build-standalone CPython archive for Windows (checksums pinned in
 `windows/bundle-python.sh`), and refuses to package an executable that is not x64
 or imports a non-system DLL (`windows/check-imports.py`). `OPENBG_VERSION` and

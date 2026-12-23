@@ -2,6 +2,13 @@
 
 ## Maintenance Log
 
+- **2026-12-23:** weekly dependency bump. Cutoff 2026-12-16T08:50:00Z.
+  - uv 0.13.13 → 0.13.16 (2026-12-16T03:51:36Z). Its managed CPython 3.15.3 is python-build-standalone `20261215`, the same archive the bundle scripts unpack.
+  - python-build-standalone `20261208` → `20261215` (2026-12-15T21:46:23Z). Still CPython 3.15.3. pip 26.3.1; `_ssl` and `_hashlib` share one OpenSSL on Linux and macOS. OpenSSL stays 3.5.10. The Linux interpreter needs GLIBC_2.17.
+  - Lucide lucide-static 1.89.0 → 1.93.0 (GitHub release 2026-12-16T06:04:55Z, npm 2026-12-16T06:16:00Z). Icons in use keep their codepoints. `mountain` was redrawn in 1.90.0.
+  - stb `6b5799bae8a1` → `21866938dc82` (2026-12-11T10:34:24Z). `stb_image` is unchanged; later commits touch README and issue templates.
+  - GothicKit dmusic `f25ee22d3232` → `4e3c9968451b` (2026-12-12T06:28:03Z). Loader mutex is `mtx_plain | mtx_recursive`. The upstream Synth drum-bank fix does not apply: local `Synth.c` already keys drums off `DmDls_DRUM_KIT`.
+  - Held: SDL 3.4.22 (the client is SDL2; SDL2 stays release-2.32.10). Ubuntu 22.04 download runners (glibc 2.35). uv 0.13.17 (2026-12-16T21:39:26Z) and uv 0.14.0 (2026-12-17T22:59:47Z, major). Lucide 1.94.0 and later (2026-12-17). `msys2/setup-msys2` v2.35.0 (2026-12-16T20:17:30Z). Unreleased commits of Monocypher (Argon2 wipe fix, 2026-12-21; this tree does not use Argon2), ENet and cgltf.
 - **2026-12-16:** weekly dependency bump. Cutoff 2026-12-09T08:52:00Z.
   - uv 0.13.12 → 0.13.13 (2026-12-04T15:28:05Z). Its managed CPython is still 3.15.2 / python-build-standalone `20261201`, so the bundle scripts keep unpacking `20261208` (CPython 3.15.3) themselves.
   - CI Python 3.15.2 → 3.15.3. The actions/python-versions manifest commit is `b401df7cfb` (2026-12-09T04:34:53Z); the 3.15.3 release was published 2026-12-09T00:44:26Z. The bundled interpreter was already 3.15.3.
