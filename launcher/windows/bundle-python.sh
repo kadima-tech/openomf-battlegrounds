@@ -20,37 +20,36 @@ fetch() {  # url file sha256
     fi
 }
 
-# uv 0.13.13 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
-# whatever the host is (--python-platform). It does not fetch this interpreter: its managed
-# CPython 3.15.2 is python-build-standalone 20261201.
+# uv 0.13.16 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
+# whatever the host is (--python-platform). Its managed CPython 3.15.3 is
+# python-build-standalone 20261215, the same archive unpacked below.
 case "$(uname -s)-$(uname -m)" in
-    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a; kind=zip ;;
-    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9; kind=tar.gz ;;
-    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e; kind=tar.gz ;;
-    Darwin-arm64) triple=aarch64-apple-darwin; checksum=9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5; kind=tar.gz ;;
-    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5; kind=tar.gz ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351; kind=zip ;;
+    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806; kind=tar.gz ;;
+    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe; kind=tar.gz ;;
+    Darwin-arm64) triple=aarch64-apple-darwin; checksum=6705a3fdf9d789910aeb02bcd0b5aa865c62e7a524c5ef997599f263d98ec94c; kind=tar.gz ;;
+    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=e76e05d64074f93886ea529d35cbadea6e416761c901912ccf2e921529b51ef2; kind=tar.gz ;;
     *) echo "Unsupported build host: $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
-uv="$tools/uv-0.13.13-$triple/uv"
+uv="$tools/uv-0.13.16-$triple/uv"
 if [ ! -x "$uv" ] && [ ! -x "$uv.exe" ]; then
     archive="$tools/uv-$triple.$kind"
-    fetch "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$triple.$kind" "$archive" "$checksum"
-    mkdir -p "$tools/uv-0.13.13-$triple"
+    fetch "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-$triple.$kind" "$archive" "$checksum"
+    mkdir -p "$tools/uv-0.13.16-$triple"
     if [ "$kind" = zip ]; then
         "${PYTHON:-python3}" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$archive" "$tools/uv-0.13.13-$triple"
+            "$archive" "$tools/uv-0.13.16-$triple"
     else
-        tar -xzf "$archive" -C "$tools/uv-0.13.13-$triple" --strip-components 1 "uv-$triple/uv"
+        tar -xzf "$archive" -C "$tools/uv-0.13.16-$triple" --strip-components 1 "uv-$triple/uv"
     fi
 fi
 [ -x "$uv.exe" ] && uv="$uv.exe"
 
-# CPython 3.15.3 for Windows x64, python-build-standalone 20261208: the same release
-# ../bundle-setup.sh unpacks for macOS and Linux. uv 0.13.13 still fetches 20261201,
-# so this rebuild (CPython 3.15.3, libffi 3.8.3, xz 5.8.5) is unpacked directly.
-python_archive="$tools/cpython-3.15.3+20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
-fetch "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz" \
-    "$python_archive" 5f86919ccc4cfaf3483af0232d074fe2504682f46e08f28a27f34c98523eef2d
+# CPython 3.15.3 for Windows x64, python-build-standalone 20261215: the same release
+# ../bundle-setup.sh unpacks for macOS and Linux.
+python_archive="$tools/cpython-3.15.3+20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+fetch "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz" \
+    "$python_archive" 54093039080d089b12c3f769ce81cbe7f5b1508de1b228acd9f336d5d41d01ae
 # Generated bundle directories: never keep files from an older build.
 rm -rf "$resources/python" "$resources/python-packages"
 tar -xzf "$python_archive" -C "$resources"
