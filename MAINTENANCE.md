@@ -2,6 +2,12 @@
 
 ## Maintenance Log
 
+- **2026-12-30:** weekly dependency bump. Cutoff 2026-12-23T08:51:00Z.
+  - uv 0.13.16 → 0.14.0 (2026-12-17T22:59:47Z, major). Build-time only. Content-addressed cache, system TLS roots on macOS and Windows, and `uv pip` honouring `UV_NO_BUILD` / `--only-binary`. The bundle scripts already pass `--only-binary :all:` and `--require-hashes`. Managed CPython 3.15.3 is still python-build-standalone `20261215`.
+  - Lucide lucide-static 1.93.0 → 1.96.0 (GitHub release 2026-12-23T06:05:44Z, npm 2026-12-23T06:16:20Z). Icons in use keep their codepoints and SVG paths. `bitcoin` was redrawn; the editor does not use it.
+  - `msys2/setup-msys2` v2.34.0 → v2.35.0 (2026-12-16T20:17:30Z). Base distribution 20261216.
+  - Lobby image `golang:1.27.5-alpine` pinned by digest `sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa` (tag last updated 2026-12-17T19:23:13Z). Go stays 1.27.5.
+  - Held: SDL 3.4.22 (the client, launcher and editor are SDL2, including Dear ImGui's `imgui_impl_sdl2`; SDL3 changes window, event and audio APIs, so the move is still larger than this pass. SDL2 stays release-2.32.10). Ubuntu 22.04 download runners (glibc 2.35). macOS deployment target 13.0. unshield 1.7.0 (2026-12-27T21:14:29Z; official fix for GHSA-vcw2-wv74-jx7g / CVE-2026-110716 and GHSA-6hwf-p4g8-fqch / CVE-2026-134560, but it requires CMake 3.27 while documented source builds and Ubuntu 22.04's `cmake` package are 3.21/3.22). Lucide 1.97.0 (2026-12-30T06:05:26Z). Unreleased commits of Monocypher (Argon2 wipe fix, 2026-12-21; this tree does not use Argon2), ENet (`5aa1b688acc9`, 2026-12-22) and cgltf. GothicKit dmusic commits from 2026-12-28 and 2026-12-29.
 - **2026-12-23:** weekly dependency bump. Cutoff 2026-12-16T08:50:00Z.
   - uv 0.13.13 → 0.13.16 (2026-12-16T03:51:36Z). Its managed CPython 3.15.3 is python-build-standalone `20261215`, the same archive the bundle scripts unpack.
   - python-build-standalone `20261208` → `20261215` (2026-12-15T21:46:23Z). Still CPython 3.15.3. pip 26.3.1; `_ssl` and `_hashlib` share one OpenSSL on Linux and macOS. OpenSSL stays 3.5.10. The Linux interpreter needs GLIBC_2.17.

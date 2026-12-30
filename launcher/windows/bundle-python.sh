@@ -20,27 +20,27 @@ fetch() {  # url file sha256
     fi
 }
 
-# uv 0.13.16 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
+# uv 0.14.0 for the build host, as in ../bundle-setup.sh. It installs the decoder for Windows
 # whatever the host is (--python-platform). Its managed CPython 3.15.3 is
 # python-build-standalone 20261215, the same archive unpacked below.
 case "$(uname -s)-$(uname -m)" in
-    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=340717c4fb84fe07e4ffe8fa44c2108626992f7a0c8607dfe780ff7cb915c351; kind=zip ;;
-    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806; kind=tar.gz ;;
-    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=749fd234af76f25cbcce0d2d2e9be86e3c0d66fbfe41d8154f29f29b9face1fe; kind=tar.gz ;;
-    Darwin-arm64) triple=aarch64-apple-darwin; checksum=6705a3fdf9d789910aeb02bcd0b5aa865c62e7a524c5ef997599f263d98ec94c; kind=tar.gz ;;
-    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=e76e05d64074f93886ea529d35cbadea6e416761c901912ccf2e921529b51ef2; kind=tar.gz ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) triple=x86_64-pc-windows-msvc; checksum=4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f; kind=zip ;;
+    Linux-x86_64) triple=x86_64-unknown-linux-gnu; checksum=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9; kind=tar.gz ;;
+    Linux-aarch64) triple=aarch64-unknown-linux-gnu; checksum=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef; kind=tar.gz ;;
+    Darwin-arm64) triple=aarch64-apple-darwin; checksum=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1; kind=tar.gz ;;
+    Darwin-x86_64) triple=x86_64-apple-darwin; checksum=07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45; kind=tar.gz ;;
     *) echo "Unsupported build host: $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
-uv="$tools/uv-0.13.16-$triple/uv"
+uv="$tools/uv-0.14.0-$triple/uv"
 if [ ! -x "$uv" ] && [ ! -x "$uv.exe" ]; then
     archive="$tools/uv-$triple.$kind"
-    fetch "https://github.com/astral-sh/uv/releases/download/0.13.16/uv-$triple.$kind" "$archive" "$checksum"
-    mkdir -p "$tools/uv-0.13.16-$triple"
+    fetch "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-$triple.$kind" "$archive" "$checksum"
+    mkdir -p "$tools/uv-0.14.0-$triple"
     if [ "$kind" = zip ]; then
         "${PYTHON:-python3}" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$archive" "$tools/uv-0.13.16-$triple"
+            "$archive" "$tools/uv-0.14.0-$triple"
     else
-        tar -xzf "$archive" -C "$tools/uv-0.13.16-$triple" --strip-components 1 "uv-$triple/uv"
+        tar -xzf "$archive" -C "$tools/uv-0.14.0-$triple" --strip-components 1 "uv-$triple/uv"
     fi
 fi
 [ -x "$uv.exe" ] && uv="$uv.exe"
