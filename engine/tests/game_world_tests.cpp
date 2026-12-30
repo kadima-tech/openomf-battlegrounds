@@ -1,9 +1,12 @@
 // World behaviour on objects made in the test, without game data (an empty data folder).
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 
+#include "game/net_smooth.h"
+#include "game/netplay.h"
 #include "game/runtime.h"
 
 namespace {
@@ -141,6 +144,97 @@ void test_scene_lists(game::World &w) {
 
 }  // namespace
 
+// Correction smoothing (game/net_smooth.h): a rollback's jump becomes a drawn offset that fades;
+// drawing adds it and puts the exact place back; the simulation never keeps it.
+void test_net_smooth(game::World &w) {
+	using A = std::array<float, 3>;
+	auto near = [](const A &a, const A &b, float eps) {
+		for (int k = 0; k < 3; ++k) {
+			if (std::fabs(a[k] - b[k]) > eps) return false;
+		}
+		return true;
+	};
+	game::GameObject *f = w.create_child(nullptr, "SmoothFighter", "Actor\\Creature");
+	f->fighter = true, f->spawned = true;
+	w.scene_roots.push_back(f);
+	auto jump = [&](A from, A to) {
+		f->local.t = from;
+		game::net_smooth_begin(w);
+		f->local.t = to;
+		game::net_smooth_end(w);
+	};
+
+	// Off: no net role, or OPENBG_NET_SMOOTH=0.
+	game::net_smooth_force_enabled(1);
+	jump({0, 0, 0}, {20, 0, 0});
+	check(game::net_smooth_tracked(w) == 0 && game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: nothing without a net role");
+	game::net_managers_begin(w, game::NetRole::Client, nullptr);
+	game::net_smooth_force_enabled(0);
+	jump({0, 0, 0}, {20, 0, 0});
+	check(game::net_smooth_tracked(w) == 0 && game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: nothing with OPENBG_NET_SMOOTH=0");
+	game::net_smooth_force_enabled(1);
+
+	// The jump: old place minus new.
+	jump({100, 0, 50}, {110, -4, 50});
+	check(game::net_smooth_offset(w, f) == A{-10, 4, 0}, "net_smooth: a jump's offset is old place minus new");
+	// Fading: exp(-ms / 40).
+	game::net_smooth_frame(w, 40);
+	check(near(game::net_smooth_offset(w, f), {-10 * std::exp(-1.0f), 4 * std::exp(-1.0f), 0}, 1e-4f), "net_smooth: 40 ms fades it by exp(-1)");
+	game::net_smooth_frame(w, 1000);
+	check(game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: it reaches exactly zero");
+	jump({0, 0, 0}, {-0.012f, 0, 0});
+	game::net_smooth_frame(w, 10);  // 0.012 * exp(-0.25) = 0.0093: below 0.01
+	check(game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: an offset below 0.01 becomes zero");
+
+	// Nested begin / end count once, from the outer begin's place.
+	f->local.t = {0, 0, 0};
+	game::net_smooth_begin(w);
+	f->local.t = {5, 0, 0};
+	game::net_smooth_begin(w);
+	f->local.t = {8, 0, 0};
+	game::net_smooth_end(w);
+	check(game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: an inner end takes nothing yet");
+	game::net_smooth_end(w);
+	check(game::net_smooth_offset(w, f) == A{-8, 0, 0}, "net_smooth: nested begin / end count once");
+	game::net_smooth_frame(w, 1000);
+
+	// Snaps: one jump over 300, or offsets adding up past 300.
+	jump({0, 0, 0}, {301, 0, 0});
+	check(game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: a jump over 300 units snaps");
+	jump({0, 0, 0}, {0, 0, 200});
+	jump({0, 0, 0}, {0, 0, 150});
+	check(game::net_smooth_offset(w, f) == A{0, 0, 0}, "net_smooth: offsets adding up past 300 snap");
+
+	// Drawing: the offset is added, then the exact place comes back.
+	const A place{1234.567f, 0.1f, -98.7654f};
+	jump({1234.567f + 0.3f, 0.1f - 0.7f, -98.7654f + 0.11f}, place);
+	const A off = game::net_smooth_offset(w, f);
+	{
+		game::NetSmoothDraw d(w);
+		check(f->local.t == A{place[0] + off[0], place[1] + off[1], place[2] + off[2]}, "NetSmoothDraw: the place carries the offset while drawing");
+		// A rollback during a draw (nothing should tick then) is skipped, and a fighter the
+		// smoothing first sees then is not moved by the guard.
+		game::GameObject *g = w.create_child(nullptr, "LateFighter", "Actor\\Creature");
+		g->fighter = true, g->spawned = true, g->local.t = {7, 8, 9};
+		w.scene_roots.push_back(g);
+		game::net_smooth_begin(w);
+		game::net_smooth_end(w);
+		{
+			game::NetSmoothDraw inner(w);
+		}
+		check(f->local.t == A{place[0] + off[0], place[1] + off[1], place[2] + off[2]}, "NetSmoothDraw: an inner guard changes nothing");
+		check(g->local.t == A{7, 8, 9}, "NetSmoothDraw: a fighter it did not move stays");
+	}
+	check(f->local.t == place, "NetSmoothDraw: the exact place comes back");
+	check(game::net_smooth_offset(w, f) == off, "NetSmoothDraw: the offset is unchanged by drawing");
+
+	// The net game over: the next frame forgets the fighters.
+	game::net_managers_end(w);
+	game::net_smooth_frame(w, 20);
+	check(game::net_smooth_tracked(w) == 0, "net_smooth: forgotten once the net game is over");
+	game::net_smooth_force_enabled(-1);
+}
+
 int main() {
 	const auto dir = std::filesystem::temp_directory_path() / "openbg-game-world-tests";
 	std::filesystem::create_directories(dir);
@@ -149,6 +243,7 @@ int main() {
 		test_held_value(w);
 		test_instance_reuse(w);
 		test_scene_lists(w);
+		test_net_smooth(w);
 	}
 	printf("%s (%d failures)\n", failures ? "FAIL" : "OK", failures);
 	return failures != 0;

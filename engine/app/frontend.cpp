@@ -48,6 +48,7 @@
 #include "game/perf.h"
 #include "game/session.h"
 #include "game/descriptions.h"
+#include "game/net_smooth.h"
 #include "game/netgame.h"
 #include "game/ui.h"
 #include "audio.h"
@@ -714,7 +715,7 @@ int main(int argc, char **argv) {
 		};
 		auto net_trace = [&](int fr) {
 			// OPENBG_NET_TRACE=<file>: each frame the session scene's time, the wall clock and every slot's
-			// fighter (place, health, state), for tools/net-lan/compare.py to set two machines side by side.
+			// fighter (place, health, state, time, drawn place), for tools/net-lan/compare.py to set two machines side by side.
 			static FILE *trace = getenv("OPENBG_NET_TRACE") ? fopen(getenv("OPENBG_NET_TRACE"), "w") : nullptr;
 			if (trace && world.session && world.session->begun) {
 				game::SessionState *ss = world.session.get();
@@ -732,8 +733,11 @@ int main(int argc, char **argv) {
 					std::string st = m ? m->cm->signature : "-";
 					if (size_t c = st.rfind(':'); c != std::string::npos) st = st.substr(c + 1);
 					for (char &ch : st) ch = ch == ' ' ? '_' : ch;
-					fprintf(trace, " | %d %s %.2f %.2f %.2f %.3f %s %u", sl->index, f->name.c_str(), f->local.t[0], f->local.t[1], f->local.t[2], h, st.c_str(),
-					        f->creation_time + uint32_t(f->creature_ticks * game::World::kTickMs));
+					// Last, where it is drawn: its place plus the correction smoothing's offset.
+					const auto off = game::net_smooth_offset(world, f);
+					fprintf(trace, " | %d %s %.2f %.2f %.2f %.3f %s %u %.2f %.2f %.2f", sl->index, f->name.c_str(), f->local.t[0], f->local.t[1], f->local.t[2], h, st.c_str(),
+					        f->creation_time + uint32_t(f->creature_ticks * game::World::kTickMs), f->local.t[0] + off[0], f->local.t[1] + off[1],
+					        f->local.t[2] + off[2]);
 				}
 				// " # ", then the scene's other creatures: name, place, 1 linked / 0 unlinked / - not replicated.
 				fputs(" #", trace);
@@ -790,6 +794,7 @@ int main(int argc, char **argv) {
 				world.tick_gui(0, game::World::kFrameMs);
 				if (dynamic_cast<game::ui::ModelPicker *>(app.current.get())) world.tick_gui(1, game::World::kFrameMs);
 				world.autopaused = app.autopaused();
+				game::net_smooth_frame(world, float(step));
 				{ PERF_ZONE("frame.world_tick"); world.tick(netgame.frame_ms(step)); }
 				netgame.update();
 				if (perf::enabled() && fr > 0 && fr % 600 == 0) {
@@ -1032,6 +1037,7 @@ int main(int argc, char **argv) {
 				picker->scene_paused = false;
 			}
 			world.autopaused = app.autopaused();
+			game::net_smooth_frame(world, float(frame_ms));
 			{ PERF_ZONE("frame.world_tick"); world.tick(netgame.frame_ms(frame_ms)); }
 			netgame.update();
 			net_trace(fr);

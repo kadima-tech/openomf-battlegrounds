@@ -112,7 +112,9 @@ The port follows the final official patch, 2.123. `re/scripts/rtpatch_chain.sh` 
   `Network\Server Password` (a joining client sends its own registry value with `--join`). Each machine prints its status
   changes (`net: status ...`, `net: Guest reports ...`); `OPENBG_DEBUG_NETSTATES=1` also traces ID requests and links.
   Test switches: `OPENBG_ALL_AI=1` gives every fighter, the user's too, to its pilot's AI; `OPENBG_NET_TRACE=<file>` writes
-  each frame's scene time, wall clock and every slot's fighter (place, health, state, creature time); headless network runs
+  each frame's scene time, wall clock and every slot's fighter (place, health, state, creature time, and the place it is drawn at: the place plus the
+  correction smoothing's offset, `OPENBG_NET_SMOOTH=0` turns that off); `tools/net-lan/jumps.py <trace>` counts each fighter's
+  per-frame stutters (changes of its step over 10, 25, 50 units) simulated and drawn; headless network runs
   are paced to the wall clock. `tools/net-lan/run.sh <Data> [--ping ms] [--frames N] [--port N] [--out dir] [--arena "The Desert"]
   [--host-fighter Elizabeth,Katana] [--client-fighter Lucas,Jaguar]` runs a host and a client as two headless processes
   with scratch HOMEs on localhost (started together; `OPENBG_JOIN_RETRY=1` makes `--join` try again until the server
