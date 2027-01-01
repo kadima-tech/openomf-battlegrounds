@@ -1115,8 +1115,6 @@ void register_core_natives(World &w) {
 	reg("COMF2Fighter::JumpStandard(byte)", [=](const NativeContext &c) { jump_standard(c, true, true); });
 	reg("COMF2Fighter::FallStandard(byte)", [=](const NativeContext &c) { jump_standard(c, true, true); });
 	reg("COMF2Fighter::FallFromLaunchStandard(byte)", [=](const NativeContext &c) { jump_standard(c, false, false); });
-	reg("CJoystickInputManager::bool IsOrientationLeft()", [](const NativeContext &c) { c.ret_bool(c.input().left); });
-	reg("CJoystickInputManager::bool IsOrientationRight()", [](const NativeContext &c) { c.ret_bool(c.input().right); });
 	// SmoothStopToStopCaller (Core 0x70045d30): two quadratic halves meeting at 0.5.
 	auto stop_to_stop = [](float x) {
 		if (x < 0.5f) return (x + x) * (x + x) * 0.5f;

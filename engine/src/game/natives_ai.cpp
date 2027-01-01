@@ -983,6 +983,15 @@ void register_ai_natives(World &w) {
 		static const int table[3][3] = {{5, 4, 3}, {6, 8, 2}, {7, 0, 1}};  // [v + 1][h + 1]
 		return table[v + 1][h + 1];
 	};
+	// Creature 2.172: the CJoystickInputManager callbacks query axis 0 and compare
+	// the recorded direction to one slot. In Creature 2.151 and 2.172, Right
+	// (RVA 0x20a0) compares with 2 and Left (0x2080) with 6, so diagonals do
+	// not satisfy either cardinal query.
+	const char *directions[] = {"Up", "UpRight", "Right", "DownRight", "Down", "DownLeft", "Left", "UpLeft"};
+	for (int i = 0; i < int(std::size(directions)); ++i) {
+		reg(std::string("CJoystickInputManager::bool IsOrientation") + directions[i] + "()",
+		    [orientation, i](const NativeContext &c) { c.ret_bool(orientation(c) == i); });
+	}
 	reg("CCreatureController::byte Get2DOrientation(int)", [orientation](const NativeContext &c) { c.ret_u32(uint32_t(orientation(c))); });
 	reg("CCreatureController::bool Is2DOrientationRight(int)", [orientation](const NativeContext &c) { c.ret_bool(orientation(c) == 2); });
 	reg("CCreatureController::bool Is2DOrientationLeft(int)", [orientation](const NativeContext &c) { c.ret_bool(orientation(c) == 6); });
