@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(openbg LANGUAGES C CXX)
+option(OPENBG_PLAYERS_ONLY "Skip editor and editor dependencies" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -224,6 +225,7 @@ set_tests_properties(de-all-files PROPERTIES LABELS full)
 add_executable(vmc2-tests tests/vmc2_tests.cpp)
 target_link_libraries(vmc2-tests PRIVATE vm)
 add_test(NAME vmc2-writer COMMAND vmc2-tests "${OPENBG_DATA_DIR}")
+if(NOT OPENBG_PLAYERS_ONLY)
 # tools/deobjects-editor's JSON form, written and read back by the engine's reader.
 set(DEOBJECTS_EDITOR ${CMAKE_CURRENT_SOURCE_DIR}/../tools/deobjects-editor/src)
 add_library(deobjects-convert STATIC ${DEOBJECTS_EDITOR}/json.cpp ${DEOBJECTS_EDITOR}/schema.cpp
@@ -280,6 +282,7 @@ add_executable(editor-har-import-tests tests/editor_har_import_tests.cpp)
 target_link_libraries(editor-har-import-tests PRIVATE editor-core game)
 add_test(NAME editor-har-import COMMAND editor-har-import-tests "${OPENBG_DATA_DIR}")
 
+endif() # NOT OPENBG_PLAYERS_ONLY
 # Native viewer (SDL2 + OpenGL 4.1 core).
 if(NOT TARGET SDL2::SDL2)
 	find_package(SDL2 REQUIRED)
@@ -313,6 +316,7 @@ target_link_libraries(openbg-net PRIVATE game dmusic ${OPENBG_SDL_LIBS} OpenGL::
 add_executable(openbg app/frontend.cpp app/game_view.cpp app/scene_lights.cpp
 	app/shadows.cpp app/render.cpp app/overlay.cpp app/particles_gl.cpp app/audio.cpp app/music_player.cpp app/glow.cpp)
 target_link_libraries(openbg PRIVATE game dmusic ${OPENBG_SDL_LIBS} OpenGL::GL ZLIB::ZLIB)
+if(NOT OPENBG_PLAYERS_ONLY)
 # The content editor (openbg-editor): Dear ImGui's docking branch (MIT, v1.93.1) on SDL2 + OpenGL 4.1, with
 # Inter, JetBrains Mono (SIL OFL 1.1) and Lucide icons (ISC) from third_party/fonts built in.
 include(FetchContent)
@@ -358,10 +362,13 @@ target_link_libraries(openbg-editor PRIVATE editor-core game dmusic imgui ${OPEN
 if(WIN32)
 	set_target_properties(openbg-editor PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
+endif() # NOT OPENBG_PLAYERS_ONLY
 
 if(WIN32)
 	# Every program gets the manifest: UTF-8 arguments and paths, DPI awareness, Windows 10/11.
 	foreach(program deobj-dump de-tests net-tests mods-tests vmc2-tests deobjects-data-tests editor-tests editor-arena-tests editor-assets-tests editor-gltf-tests editor-har-import-tests openbg-viewer openbg-arena pcc openbg-brain openbg-fight openbg-net openbg openbg-editor)
-		target_sources(${program} PRIVATE ${OPENBG_WINDOWS_RESOURCES})
+		if(TARGET ${program})
+			target_sources(${program} PRIVATE ${OPENBG_WINDOWS_RESOURCES})
+		endif()
 	endforeach()
 endif()

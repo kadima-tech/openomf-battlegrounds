@@ -14,6 +14,10 @@ The port follows the final official patch, 2.123. `re/scripts/rtpatch_chain.sh` 
 
 Set `OPENBG_DEBUG_PAINT_CACHE=1` to trace whether a painted actor texture reuses prepared pixels.
 
+Set `-DOPENBG_PLAYERS_ONLY=ON` when configuring CMake to build the players
+without fetching the content editor dependencies. This also omits
+`deobjects-data-tests` and the `editor-*` tests.
+
 ## The engine
 
 - `engine/`: the native reimplementation (C++20, CMake). It currently contains:
