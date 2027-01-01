@@ -304,6 +304,33 @@ void test_hit_evade_interrupt() {
 	check(!game::can_state_interrupt(fighter, fall, evade), "fall cannot be interrupted by an unrelated overload");
 }
 
+void test_popup(game::World &w) {
+	vm::ScriptClass cls;
+	cls.code.classes.push_back({"CObject::CAttackInfo", 0});
+	cls.code.intrinsics.push_back({0, "bool IsPopup()"});
+	vm::CompiledMethod compiled{};
+	vm::ScriptMethod method;
+	method.cls = &cls;
+	method.cm = &compiled;
+	vm::Instance inst;
+	auto &mem = w.memory();
+	vm::Executor exec(mem, w, inst, 4096);
+	exec.start(method);
+	const auto args = mem.alloc(4);
+	const auto attack = w.make_instance("CObject::CAttackInfo", 1);
+	auto popup = [&](unsigned reaction, float transferred, float reel) {
+		mem.set<uint32_t>(attack + 0x44, reaction);
+		mem.set<float>(attack + 0xa4, transferred);
+		mem.set<float>(attack + 0xb0, reel);
+		mem.set<uint32_t>(args, attack);
+		w.intrinsic(exec, 0, args);
+		return mem.get<uint32_t>(args) != 0;
+	};
+	check(popup(0, .011f, 0), "upward transferred momentum requests a popup");
+	check(!popup(0, .01f, .5f), "reel direction cannot force a popup at the threshold");
+	check(popup(100, 0, 0) && popup(101, 0, 0), "explicit popup reactions still work");
+}
+
 void test_destroy_particle_instance(game::World &w) {
 	static vm::ScriptClass cls = [] {
 		vm::ScriptClass script;
@@ -465,6 +492,134 @@ void test_landing_probe(game::World &w) {
 	w.destroy(floor_surface);
 }
 
+void local_input_samples() {
+	using game::Input;
+	using Samples = game::LocalInputSamples;
+	Samples samples;
+	Input a, b, neutral, forward;
+	a.left_kick = a.up = true;
+	b.right_kick = true;
+	forward.up = true;
+	auto poll = [&] {
+		std::vector<Samples::State> result;
+		samples.drain([&](auto state) { result.push_back(state); });
+		return result;
+	};
+	samples.submit(forward,true,8,1);
+	samples.submit(neutral,true,8,1);
+	samples.submit(a,true,8,1);
+	samples.submit(b,true,8,1);
+	check(poll() == std::vector{Samples::encode(forward),Samples::encode(neutral),Samples::encode(a),Samples::encode(b)},
+	      "short directions, releases and attacks must keep their order without inventing a chord");
+	check(poll().empty(),"an old presentation sample was replayed");
+	samples.submit(a,true,8,1);
+	samples.submit(neutral,true,80,1);
+	check(poll()==std::vector{Samples::encode(neutral)},"a stall revived a short attack");
+	samples.submit(a,true,8,1);
+	samples.submit(neutral,true,8,2);
+	check(poll().empty(),"a replacement controller inherited an attack");
+	samples.submit(a,true,8,2);
+	samples.submit(neutral,false,8,2);
+	check(poll().empty(),"a paused view kept an attack");
+}
+
+void test_air_attack_guide(game::World &w) {
+	auto *attacker = w.create_child(nullptr, "Air guide attacker", "Actor");
+	auto *victim = w.create_child(nullptr, "Air guide target", "Actor");
+	victim->fighter = true;
+	victim->local.t = {0, 12, 16};
+	victim->momentum = {0, 1.6f, 0};
+	victim->on_floor = false;
+	attacker->last_hit = victim;
+	attacker->on_floor = false;
+	attacker->guide_mode = 1;
+	attacker->guide_frames = 2;
+	attacker->guide_power = 0.1f;
+	attacker->momentum = {0, 0.4f, 0};
+	w.guide(*attacker);
+	check(std::abs(attacker->local.t[1] - 0.78624f) < 1e-5f &&
+	      std::abs(attacker->momentum[1] - 0.431408f) < 1e-5f,
+	      "air guidance moves and lifts the attacker towards the victim");
+	check(attacker->guide_frames == 1 && attacker->gravity == 0.2f && attacker->gravity_recover == 0.1f,
+	      "guiding towards a higher airborne fighter uses the stock gravity recovery");
+	attacker->gravity = 1;
+	victim->on_floor = true;
+	w.guide(*attacker);
+	check(attacker->gravity == 1, "a grounded victim does not trigger the gravity change");
+	w.destroy(attacker);
+	w.destroy(victim);
+}
+
+void test_attack_owner_copy(const std::filesystem::path &dir) {
+	game::World w(dir);
+	vm::ScriptClass cls;
+	cls.code.classes.push_back({"CObject::CAttackInfo", 0});
+	cls.code.intrinsics.push_back({0, "SetOwner(class CActor)"});
+	cls.code.intrinsics.push_back({0, "class CActor Owner()"});
+	vm::CompiledMethod compiled{};
+	vm::ScriptMethod method;
+	method.cls = &cls;
+	method.cm = &compiled;
+	vm::Instance inst;
+	auto &mem = w.memory();
+	vm::Executor exec(mem, w, inst, 4096);
+	exec.start(method);
+	const uint32_t args = mem.alloc(8);
+	const uint32_t attack = w.make_instance("CObject::CAttackInfo", 1);
+	auto *attacker = w.create_child(nullptr, "Attack owner", "Actor");
+	mem.set<uint32_t>(args, attack);
+	mem.set<uint32_t>(args + 4, attacker->handle);
+	w.intrinsic(exec, 0, args);
+	const uint32_t copy = w.new_local_instance(exec, 0, attack);
+	mem.set<uint32_t>(args, copy);
+	w.intrinsic(exec, 1, args);
+	check(mem.get<uint32_t>(args) == attacker->handle, "a by-value attack keeps its owner in the victim's state");
+	w.destroy(attacker);
+	mem.set<uint32_t>(args, copy);
+	w.intrinsic(exec, 1, args);
+	check(mem.get<uint32_t>(args) == 0, "a copied attack cannot resolve a destroyed owner");
+}
+
+void test_local_input_clock(const std::filesystem::path &dir) {
+	game::World w(dir);
+	auto session = std::make_shared<game::SessionState>();
+	session->obj = w.create_child(nullptr, "Input clock test", "Session\\Standard");
+	w.sessions.push_back(session);
+	w.session = session;
+	w.scene_genesis(nullptr);
+	auto *fighter = w.create_child(session->obj, "Player", "Actor");
+	fighter->fighter = fighter->user_controlled = true;
+	auto *pad = w.create_child(fighter, "Player input", "CreatureController\\JoystickInputManager");
+	pad->input_device = 0;
+	w.enter_scene(session->obj);
+	w.scene_genesis(session->obj);
+	w.scene_clock(session->obj).scale = 1.55;
+
+	w.input.left_kick = true;
+	w.buffer_local_input(true, 16, 1);
+	w.pass_scene(nullptr, 16);
+	w.pass_scene(session->obj, 16);
+	const auto press = w.input_ticks();
+	game::InputSequence kick{{4, 4, 0x100, 0, 0, 15, 0}};
+	check(press == 1 && w.verify(kick), "buffered solo input is sampled on the root clock");
+	for (unsigned i = 0; i < 15; ++i) {
+		w.buffer_local_input(true, 16, 1);
+		w.pass_scene(nullptr, 16);
+		w.pass_scene(session->obj, 16);
+	}
+	check(w.input_ticks() - press == 15 && w.verify(kick),
+	      "Turbo fighter ticks do not expire the retail input window early");
+	w.buffer_local_input(true, 16, 1);
+	w.pass_scene(nullptr, 16);
+	w.pass_scene(session->obj, 16);
+	check(!w.verify(kick), "the kick expires on the next unscaled input tick");
+	const auto before = w.input_ticks();
+	w.buffer_local_input(false, 32, 1);
+	w.pass_scene(nullptr, 32);
+	w.pass_scene(session->obj, 32);
+	check(w.input_ticks() - before == 3, "unbuffered manager keeps the existing session clock");
+}
+
 }  // namespace
 
 int main() {
@@ -490,6 +645,14 @@ int main() {
 	{
 		game::World w(dir);
 		test_landing_probe(w);
+	}
+	{
+		game::World w(dir);
+		test_popup(w);
+		local_input_samples();
+		test_air_attack_guide(w);
+		test_attack_owner_copy(dir);
+		test_local_input_clock(dir);
 	}
 	printf("%s (%d failures)\n", failures ? "FAIL" : "OK", failures);
 	return failures != 0;

@@ -106,6 +106,29 @@ struct Input {
 	bool duck_evade() const { return duck || evade; }
 };
 
+// Record local presentation observations in order until the next input-history poll.
+class LocalInputSamples {
+public:
+	struct State {
+		uint16_t buttons = 0, directions = 0x100;
+		bool operator==(const State &) const = default;
+	};
+	static State encode(const Input &input);
+	void submit(const Input &input, bool active, uint32_t ms, uint32_t owner);
+	bool active() const { return active_; }
+	template<class Record> void drain(Record record) {
+		for (const auto &sample : pending_) record(sample.state);
+		pending_.clear();
+	}
+
+private:
+	struct Sample { State state; uint32_t time; };
+	std::deque<Sample> pending_;
+	State previous_;
+	uint32_t time_ = 0, owner_ = 0;
+	bool active_ = false;
+};
+
 struct GameObject {
 	uint32_t handle = 0;
 	const de::ObjectsFile *file = nullptr;
@@ -512,6 +535,9 @@ public:
 	std::vector<de::ObjectRef> behavior_globals(const de::ObjectRef &behavior) const;
 	GameObject *global_object(const de::ObjectRef &r);
 	Input input;
+	void buffer_local_input(bool active, uint32_t ms, uint32_t owner) {
+		local_inputs_.submit(input, active, ms, owner);
+	}
 	std::map<std::string, InputSequence> standard_inputs;  // kind 26 (Fighter.DEObjects)
 	std::map<std::string, InputSequence> fighter_inputs;   // kind 24 (the fighter's own bank)
 	std::vector<InputRecord> input_history;
@@ -1139,6 +1165,7 @@ private:
 	std::map<std::pair<const Brain *, uint32_t>, uint32_t> interface_handles_;  // kind -> bank (global_reference)
 	std::deque<de::AnimBank> banks_;
 	std::vector<uint32_t> to_clean_;  // handles
+	LocalInputSamples local_inputs_;
 	uint32_t frame_ = 0, frame_ms_ = kFrameMs, scene_ms_ = 0, input_ticks_ = 0;
 	uint64_t reference_seq_ = 0;  // orders copies and replacements
 	float pilot_time_add_ = 0;    // DE_CPilot::ObjInitContents' static TimeAdd

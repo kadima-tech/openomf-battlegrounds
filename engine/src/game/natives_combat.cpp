@@ -32,6 +32,7 @@ namespace game {
 namespace {
 
 // Script-visible CAttackInfo fields (DE_COMF2ManagerFactory::Init member registrations).
+constexpr uint32_t kAttackOwner = 0x14;
 constexpr uint32_t kReactionType = 0x44, kEffectType = 0x48, kAttackType = 0x4c, kUser = 0x54;
 constexpr uint32_t kBlockPenetration = 0x58, kDamage = 0x5c, kStunDamage = 0x60, kEnergyDamage = 0x64;
 constexpr uint32_t kRecoveryTime = 0x68, kDiminishDamage = 0x6c, kRetainDamage = 0x70, kMomentumAdjust = 0x74;
@@ -506,7 +507,7 @@ GameObject *World::best_melee_target(GameObject &o) {
 }
 
 // DE_COMF2Fighter::Guide (OMF 0x35029010), ground and air cases: within 200 units of a target
-// in front, slide towards it (unless closer than 11.75) and turn towards it by up to f degrees,
+// in front, slide towards it (unless closer than 15) and turn towards it by up to f degrees,
 // f = frontness x (1 - distance / 100 on the ground, / 200 in the air) x power.
 void World::guide(GameObject &o) {
 	if (!o.guide_mode) return;
@@ -522,7 +523,7 @@ void World::guide(GameObject &o) {
 	auto l = t.inverse_rotate({tp[0] - t.t[0], tp[1] - t.t[1], tp[2] - t.t[2]});
 	float dist = length(l);
 	if (dist > 200 || dist < 1e-4f) return;
-	std::array<float, 3> step = dist <= 11.75f ? std::array<float, 3>{0, 0, 0} : l;
+	std::array<float, 3> step = dist <= (o.on_floor ? 11.75f : 15.0f) ? std::array<float, 3>{0, 0, 0} : l;
 	std::array<float, 3> n{l[0] / dist, l[1] / dist, l[2] / dist};
 	if (n[2] < 0) return;
 	float f;
@@ -530,6 +531,27 @@ void World::guide(GameObject &o) {
 		f = n[2] * (1 - dist / 200) * o.guide_power;
 		float k = f * 0.7f;
 		step = {step[0] * k, step[1] * k * 1.3f, step[2] * k};
+		// In 2.172 Guide (0x10729a60), air guidance also changes momentum, even
+		// when the mode only turns the fighter. Upward guidance replaces the
+		// blend factor with the lift that was just applied.
+		if (step[1] > 0) {
+			k = step[1] * 0.09f;
+			auto lift = t.rotate({0, k, 0});
+			for (size_t i = 0; i < 3; ++i) o.momentum[i] += lift[i];
+		}
+		if (target->fighter) {
+			const float blend = 1.5f * k;
+			for (size_t i = 0; i < 3; ++i) {
+				// CActor::Momentum is per scene millisecond; the receiver is per tick.
+				o.momentum[i] += blend * (target->momentum[i] / 16.0f - o.momentum[i]);
+			}
+			if (!target->on_floor && n[1] > 0) {
+				o.gravity = 0.2f;
+				o.gravity_recover = 0.1f;
+				if (o.momentum[1] < 0)
+					o.momentum[1] *= std::max(0.0f, 1.0f + o.momentum[1] * f * 0.02f);
+			}
+		}
 	} else {
 		f = n[2] * (1 - dist / 100) * o.guide_power;
 		float k = f * 0.75f;
@@ -556,11 +578,17 @@ void register_combat_natives(World &w) {
 
 	// --- CAttackInfo ------------------------------------------------------------------------------
 	reg("CObject::CAttackInfo::SetOwner(class CActor)", [=](const NativeContext &c) {
-		combat(c.world).attacks[info_of(c)].owner = c.arg_object(0);
+		const uint32_t a = info_of(c);
+		if (!a) return;
+		auto *owner = c.arg_object(0);
+		combat(c.world).attacks[a].owner = owner;
+		// The VM copies attack arguments by value. Keep the reference in the instance
+		// so a victim's get-hit state can read the real attacker from its copy.
+		c.mem().set<uint32_t>(a + kAttackOwner, owner ? owner->handle : 0);
 	});
 	reg("CObject::CAttackInfo::class CActor Owner()", [=](const NativeContext &c) {
-		auto it = combat(c.world).attacks.find(info_of(c));
-		c.ret_object(it == combat(c.world).attacks.end() ? nullptr : it->second.owner);
+		const uint32_t a = info_of(c);
+		c.ret_object(a ? c.world.object(c.mem().get<uint32_t>(a + kAttackOwner)) : nullptr);
 	});
 	// DE_CAttackInfo::Prepare (0x35016a80): new attack id; name from the preparing method.
 	auto prepare = [=](const NativeContext &c, uint32_t arg) {
@@ -729,11 +757,15 @@ void register_combat_natives(World &w) {
 		uint32_t a = info_of(c);
 		c.ret_bool(net_role(c.world) != NetRole::None && a && (c.world.memory().get<uint32_t>(a + kAttackType) & kTypeNoReplicate));
 	});
-	// IsPopupCaller: reaction 100/101, or a reel direction rising more than 0.04.
+	// IsPopupCaller (OMF 0x10712da0): reaction 100/101, or transferred momentum Y above 0.01.
 	reg("CObject::CAttackInfo::bool IsPopup()", [=](const NativeContext &c) {
-		uint32_t a = info_of(c);
-		uint32_t r = c.mem().get<uint32_t>(a + kReactionType);
-		c.ret_bool(r == 0x65 || r == 100 || c.mem().get<float>(a + kReelDirection + 4) > 0.04f);
+		const uint32_t a = info_of(c);
+		if (!a) {
+			c.ret_bool(false);
+			return;
+		}
+		const uint32_t reaction = c.mem().get<uint32_t>(a + kReactionType);
+		c.ret_bool(reaction == 101 || reaction == 100 || c.mem().get<float>(a + kTransferedMomentum + 4) > 0.01f);
 	});
 	// AddAttackType*Caller / IsAttackType*Caller (OMF 0x10713240..0x107133d0): bits of +0x4c;
 	// ClearAttackTypeCaller zeroes it. Light has only IsAttackTypeLight (0x107132f0).

@@ -1550,7 +1550,7 @@ void World::register_temporals() {
 	PERF_ZONE("tick.register_temporals");
 	if (!input_registered_) {
 		input_registered_ = true;
-		add_temporal(16, {Temporal::Input, 0, nullptr});  // DE_CJoystickInputManager +0x10c
+		add_temporal(16, {Temporal::Input, 0, nullptr}, nullptr);  // The local input clock stays unscaled.
 	}
 	for (GameObject *o : scene_objects()) {
 		register_creature(o);
@@ -1750,24 +1750,45 @@ void World::at_scene_ms(uint32_t at_ms, const std::function<void()> &f) {
 	scene_ms_set_ = was;
 }
 
+LocalInputSamples::State LocalInputSamples::encode(const Input &input) {
+	uint16_t buttons = uint16_t((input.left_punch ? 1 : 0) | (input.right_punch ? 2 : 0) |
+	                            (input.left_kick ? 4 : 0) | (input.right_kick ? 8 : 0) |
+	                            (input.jump ? 0x10 : 0) | (input.duck_evade() ? 0x20 : 0));
+	int dir = -1;  // bit index: 0 up, 1 up-right, 2 right, 3 down-right, 4 down, 5 down-left, 6 left, 7 up-left
+	if (input.up && input.right) dir = 1;
+	else if (input.down && input.right) dir = 3;
+	else if (input.down && input.left) dir = 5;
+	else if (input.up && input.left) dir = 7;
+	else if (input.up) dir = 0;
+	else if (input.right) dir = 2;
+	else if (input.down) dir = 4;
+	else if (input.left) dir = 6;
+	return {buttons, uint16_t(dir >= 0 ? 1u << dir : 0x100u)};
+}
+
+void LocalInputSamples::submit(const Input &input, bool active, uint32_t ms, uint32_t owner) {
+	const State now = encode(input);
+	active_ = active;
+	time_ += ms;
+	if (!active || owner != owner_) {
+		pending_.clear();
+		previous_ = active ? State{} : now;
+		owner_ = owner;
+	}
+	if (!active) return;
+	// A suspended input manager must not replay a backlog on its next tick.
+	while (!pending_.empty() && time_ - pending_.front().time > 64) pending_.pop_front();
+	if (now != previous_ && pending_.size() < 16) pending_.push_back({now, time_});
+	previous_ = now;
+}
+
 // DE_CJoystickInputManager::Tick (Creature 0x150020c0): a record per input change; older records
 // age by one per tick. Only the manager bound to a device records: the user's fighter's (the
 // others' have none). `manager` 0 is the stand-in for a user fighter without one.
 void World::input_tick(uint32_t manager) {
 	// The fighters' managers share one history; another bound pad (the observer's view-switching
 	// UserController) keeps only its last record, which is all Get2DOrientation reads.
-	auto directions = [this] {
-		int dir = -1;  // bit index: 0 up, 1 up-right, 2 right, 3 down-right, 4 down, 5 down-left, 6 left, 7 up-left
-		if (input.up && input.right) dir = 1;
-		else if (input.down && input.right) dir = 3;
-		else if (input.down && input.left) dir = 5;
-		else if (input.up && input.left) dir = 7;
-		else if (input.up) dir = 0;
-		else if (input.right) dir = 2;
-		else if (input.down) dir = 4;
-		else if (input.left) dir = 6;
-		return uint16_t(dir >= 0 ? 1u << dir : 0x100u);
-	};
+
 	auto records = [](const GameObject *x) {
 		if (!x || x->input_device < 0) return false;
 		for (const GameObject *p = x; p; p = p->parent) {
@@ -1777,9 +1798,11 @@ void World::input_tick(uint32_t manager) {
 	};
 	if (manager) {
 		GameObject *m = object(manager);
-		if (m && m->input_device >= 0 && !records(m)) m->pad_record = directions();
-		if (!records(m)) return;  // no device bound: nothing to record
-	} else {
+		if (m && m->input_device >= 0 && !records(m)) m->pad_record = LocalInputSamples::encode(input).directions;
+		// Buffered local controls age on the unscaled scene's input tick. A Turbo or
+		// Nitro session can run several fighter ticks while one device sample is current.
+		if (!records(m) || local_inputs_.active()) return;
+	} else if (!local_inputs_.active()) {
 		for (auto &s : temporal_sets_) {
 			for (auto &e : s.elements) {
 				if (e.kind != Temporal::Input || !e.handle) continue;
@@ -1788,15 +1811,20 @@ void World::input_tick(uint32_t manager) {
 		}
 	}
 	++input_ticks_;
-	uint16_t buttons = uint16_t((input.left_punch ? 1 : 0) | (input.right_punch ? 2 : 0) | (input.left_kick ? 4 : 0) |
-	                            (input.right_kick ? 8 : 0) | (input.jump ? 0x10 : 0) | (input.duck_evade() ? 0x20 : 0));
-	uint16_t dirs = directions();
-	if (input_history.empty() || input_history.back().buttons != buttons || input_history.back().directions != dirs) {
-		input_history.push_back({buttons, dirs, input_ticks_});
-		if (input_history.size() > 64) {
-			input_history.erase(input_history.begin());
-		}
-	}
+	auto record = [&](LocalInputSamples::State state) {
+		if (!input_history.empty() && input_history.back().buttons == state.buttons &&
+		    input_history.back().directions == state.directions) return;
+		input_history.push_back({state.buttons, state.directions, input_ticks_});
+		if (input_history.size() > 64) input_history.erase(input_history.begin());
+		static const bool trace = std::getenv("OPENBG_COMBAT_INPUT_TRACE") != nullptr;
+		if (trace) std::fprintf(stderr, "[combat input] frame=%u scene=%u poll=%u dir=%03x buttons=%02x\n",
+		                        frame(), scene_ms_, input_ticks_, unsigned(state.directions), unsigned(state.buttons));
+	};
+	// 2172 can insert several changes at age zero during one manager tick.
+	// Keep observed edges in order, then make the current sample the last
+	// record so a released direction cannot steer on a carried command.
+	local_inputs_.drain(record);
+	record(LocalInputSamples::encode(input));
 }
 
 // DE_CTemporalElementSet::AdvanceTime (Core 0x70072090): every element, newest first.

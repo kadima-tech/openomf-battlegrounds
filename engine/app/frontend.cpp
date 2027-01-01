@@ -1037,6 +1037,11 @@ int main(int argc, char **argv) {
 				picker->scene_paused = false;
 			}
 			world.autopaused = app.autopaused();
+			// Process accepted local changes in order on the unscaled input clock.
+			const bool local_input = !world.autopaused && !app.current && !app.next && app.notifications.empty() &&
+			                         world.session && !world.relative_mouse && !game::replaying(world) &&
+			                         netgame.state() == game::NetGame::State::Idle;
+			world.buffer_local_input(local_input, frame_ms, 0);
 			{ PERF_ZONE("frame.world_tick"); world.tick(netgame.frame_ms(frame_ms)); }
 			netgame.update();
 			net_trace(fr);
